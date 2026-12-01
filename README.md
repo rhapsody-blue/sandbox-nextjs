@@ -24,6 +24,10 @@ docker compose run --rm app pnpm install
 docker compose up
 ```
 
+## Local Keycloak (authentication, in progress)
+
+`docker compose up` also starts a development-only Keycloak at <http://localhost:8180> (admin console `admin` / `admin`) with the `task-app` realm and test users `alice` / `alice` and `bob` / `bob`. The application does not use it yet; see the Authentication section in `AGENTS.md`.
+
 ## Database
 
 Generate Drizzle SQL migrations after updating `lib/db/schema.ts`:

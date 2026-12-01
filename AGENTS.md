@@ -101,6 +101,17 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Drizzle Kit (`drizzle.config.ts`) manages SQL migrations in `drizzle/`.
 - Database connection is configured via `DATABASE_URL` environment variable.
 
+## Authentication (work in progress)
+
+Authentication and authorization are being added in phases (OIDC via `openid-client`, database-backed sessions, owner/admin authorization without Casbin). Phase 0 (local identity provider and connectivity) is done; application code does not use it yet.
+
+- **Local identity provider**: the `keycloak` Compose service (Keycloak 26, `start-dev`) imports `keycloak/realm-export.json` (realm `task-app`) and the login theme in `keycloak/themes/task-app` (copied from `sandbox-bun-hono-react-router`; theme caching is disabled). Keycloak is only a development stand-in: the app must speak plain OIDC so that Amazon Cognito can replace it by configuration.
+  - Browser URL: `http://localhost:8180` (host port 8180 so it can run next to other local Keycloak instances on 8080). Admin console: `admin` / `admin`. Test users: `alice` / `alice`, `bob` / `bob`. Development only.
+  - Client `task-next`: confidential (secret `task-next-dev-secret`), Authorization Code only (no direct access grants), PKCE `S256` required, redirect URI `http://localhost:3000/auth/callback`, post-logout redirect `http://localhost:3000/*`, scopes `basic profile email`.
+  - Realm changes in the JSON only apply to a fresh import. Recreate the container (`docker compose rm -sf keycloak && docker compose up -d keycloak`) or edit the realm in the admin console.
+- **Issuer vs. Docker network (verified in Phase 0)**: Keycloak runs with `--hostname http://localhost:8180`, so the issuer and every endpoint in its discovery document use `localhost:8180`, which the `app` container cannot reach. Discovering through `http://keycloak:8080` fails `openid-client`'s issuer check (`OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED`). The working approach is to keep the public issuer and pass a `customFetch` to `openid-client` that rewrites the issuer origin to `http://keycloak:8080` for server-side requests (discovery, token, JWKS); it must be set on the discovery options and on the returned configuration. Gate it behind a development-only setting; it is not needed when the issuer is reachable (e.g. Cognito). `allowInsecureRequests` is needed for the plain-HTTP local issuer only.
+- **Verified Keycloak behavior**: the ID token carries `sub`, `preferred_username`, `email` and `name` with `aud` = `task-next` (lifetime 300 s); the callback includes the RFC 9207 `iss` parameter; requests without PKCE are rejected; `buildEndSessionUrl` with `id_token_hint` and `post_logout_redirect_uri` ends the Keycloak SSO session and redirects without a confirmation page. Cognito has no `end_session_endpoint` in discovery, so logout needs a provider-specific fallback.
+
 ## Application structure
 
 - **`app/page.tsx`**: Home page (task list)
