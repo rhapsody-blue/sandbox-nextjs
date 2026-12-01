@@ -242,9 +242,9 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
 
 | Layer | Location | Tooling | What it covers |
 | --- | --- | --- | --- |
-| Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`), logger (`lib/logger.ts`) and `onRequestError` (`instrumentation.ts`) |
+| Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`), logger (`lib/logger.ts`), `onRequestError` (`instrumentation.ts`), `proxy.ts`, and auth modules (`auth/`: helpers, policy, DAL, OIDC client) |
 | Component | `__tests__/components/` | Vitest + React Testing Library (jsdom) | Client components in `components/tasks/` |
-| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`) and Server Actions (`lib/actions`) including owner/admin authorization, sessions and roles (`auth/`), and schema constraints / the `0001` backfill migration (`db/schema.test.ts`) against a real PostgreSQL engine |
+| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`) and Server Actions (`lib/actions`) including owner/admin authorization; sign-in route handlers, logout, sessions and roles (`auth/`); schema constraints / the `0001` backfill migration (`db/schema.test.ts`) against a real PostgreSQL engine |
 | E2E | `e2e/` | Playwright (Chromium) | Full user flows through the built app and a real PostgreSQL |
 
 - Async Server Components (`app/**/page.tsx`) are not unit-tested; they are covered by E2E, as the Next.js docs recommend. Keep logic out of pages so it can be tested in `lib/`.
@@ -266,6 +266,11 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
 - Integration tests run against PGlite, an in-memory PostgreSQL (`@electric-sql/pglite`). Each file replaces `@/lib/db` with `createTestDb()` (applies the `drizzle/` migrations) and calls `resetDb()` in `beforeEach`; no running database is required. Mark these files with `// @vitest-environment node`. Simulate DB failures with `vi.spyOn(db, "insert")` etc.
 - Vitest sets `LOG_LEVEL=silent` (`vitest.config.mts`), so Pino writes nothing during tests. To assert logging, `vi.spyOn(logger, "error")` (from `@/lib/logger`) and check the fields; also assert that the raw error message is absent. To test output or redaction, build a logger with `createLogger({ level: "info", destination })`.
 - Query and Server Action tests mock `@/lib/auth/dal` (`requireUser`) with a `vi.hoisted` spy that resolves to a user from `seedUser()` (pass `{ role: "admin" }` for admins); make it throw `REDIRECT:/login` to test unauthenticated calls. Seed tasks with the current user's `ownerId` (the actions test uses a local `seedOwnTasks()`), otherwise they belong to the legacy owner and are invisible to regular users. Session tests (`__tests__/integration/auth/session.test.ts`) mock `next/headers` `cookies()` with an in-memory map and pass an explicit time to `readSession()`. `proxy.ts` is unit-tested with `new NextRequest(...)`.
+- The successful sign-in flow is tested without an identity provider, split at `lib/auth/oidc.ts`:
+  - `__tests__/unit/auth/oidc.test.ts` replaces `openid-client` and checks what the module passes to it (discovery options, backchannel rewrite, PKCE/state/nonce, the callback URL rebuilt from `APP_URL`, verification checks, logout URLs). The module caches the discovered configuration, so each test loads a fresh copy with `vi.resetModules()` + dynamic `import()` and sets variables with `vi.stubEnv`.
+  - `__tests__/integration/auth/routes.test.ts` calls the `GET` exports of `app/auth/login/route.ts` and `app/auth/callback/route.ts` with `NextRequest`s, mocking only `startLogin` / `completeLogin`; user upsert, session creation, cookies and redirects run against PGlite. Read response cookies with `response.cookies.get()`.
+  - `__tests__/integration/auth/logout.test.ts` runs the `logout` Server Action with the in-memory `cookies()` mock, a throwing `redirect` mock and a mocked `buildLogoutUrl`. `__tests__/unit/auth/dal.test.ts` mocks `readSession` and reloads the module per test so React's `cache()` starts empty.
+  - Real protocol verification (signatures, Keycloak itself) is only checked manually; see README.
 - When testing Server Actions, mock `next/navigation`'s `redirect` to throw (as Next.js does) and assert with `rejects.toThrow("REDIRECT:...")`; mock `revalidatePath` from `next/cache`.
 - Write typed mocks in the Vitest 2+ form `vi.fn<(a: A) => R>()`; the old `vi.fn<[A], R>()` form fails `type-check`.
 - jsdom enforces form constraint validation: a form with an empty `required` field is never submitted, so fill required inputs before clicking submit.
