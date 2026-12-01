@@ -58,6 +58,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - `db:migrate`: Apply Drizzle migrations to PostgreSQL
 - `db:push`: Push schema changes directly to PostgreSQL
 - `db:studio`: Open Drizzle Studio
+- `authz:grant-admin <username|user id>` / `authz:revoke-admin <username|user id>`: Change a user's role (`scripts/set-role.ts`, run with `tsx`); see Authorization
 - `test` / `test:watch`: Run Vitest in watch mode (use `pnpm exec vitest run` for a single run of all Vitest suites)
 - `test:unit`: Run unit tests in `__tests__/unit`
 - `test:integration`: Run integration tests in `__tests__/integration`
@@ -104,13 +105,12 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
   - `users`: application users identified by the identity provider's `(issuer, subject)` pair (unique index `users_issuer_subject_key`), with `username` and `role` (`USER_ROLES`: `user` default, `admin`). Everything else references the internal `users.id`, never the IdP `sub`, so switching identity providers (Keycloak → Cognito) only means relinking `issuer` / `subject`.
   - `sessions`: server-side login sessions. `id` is the SHA-256 hex hash of the random cookie token (the raw token is never stored); `id_token` is kept only as the logout `id_token_hint`; `expires_at` is the sliding idle expiry and `absolute_expires_at` the hard limit. Sessions are deleted with their user (`ON DELETE CASCADE`).
   - `tasks.owner_id`: required FK to `users.id` (`ON DELETE NO ACTION`, so a user who still owns tasks cannot be deleted), indexed.
-- `LEGACY_USER_ID` (nil UUID) is a non-loginable user (issuer `urn:sandbox-nextjs:legacy`) created by migration `0001`, which assigns all pre-existing tasks to it. Its issuer is never a real IdP, so no session resolves to it and its tasks stay hidden from regular users once authorization exists (admins can still see them).
+- `LEGACY_USER_ID` (nil UUID) is a non-loginable user (issuer `urn:sandbox-nextjs:legacy`) created by migration `0001`, which assigns all pre-existing tasks to it. Its issuer is never a real IdP, so no session resolves to it; its tasks are hidden from regular users and visible only to admins. `setUserRole()` refuses to change it.
 - Migration `0001_add_users_sessions_task_owner.sql` is hand-edited after `drizzle-kit generate` (legacy user insert and owner backfill before `SET NOT NULL`). When a generated migration adds a `NOT NULL` column to a table with data, edit it the same way and keep the final schema identical to the snapshot.
-- **Interim state (until auth phase 3)**: `createTask` assigns the signed-in user as owner, but queries are not filtered by owner and update/delete do not check ownership yet.
 
-## Authentication (work in progress)
+## Authentication and authorization
 
-Authentication and authorization are being added in phases (OIDC via `openid-client`, database-backed sessions, owner/admin authorization without Casbin). Done: phase 0 (local identity provider and connectivity), phase 1 (`users` / `sessions` tables and task ownership, see Database) and phase 2 (sign-in, sessions, logout). Phase 3 (owner/admin authorization) is next: until then every signed-in user still sees and can change every task.
+Equivalent to `sandbox-bun-hono-react-router`'s Keycloak + Casbin setup, implemented without Keycloak-specific code or Casbin: OIDC via `openid-client`, database-backed sessions, and an owner/admin policy in the application. It was added in phases 0–3 (local IdP, schema, sign-in, authorization).
 
 ### How sign-in works
 
@@ -124,6 +124,23 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 - **`returnTo`** is sanitized by `sanitizeReturnTo()` (`lib/auth/return-to.ts`): only same-origin paths, never `//…`, backslashes, control characters or auth routes.
 - **UI**: `app/login/page.tsx` (welcome card like the reference app; `reason` → message from `lib/auth/messages.ts`). `components/layout/user-menu.tsx` shows "Signed in as …" and the Log out button in the sidebar inside a `<Suspense>` boundary. Pages live in the `app/(app)` route group, whose layout renders the sidebar; `/login` and the root `not-found.tsx` render without it.
 - **Logging**: `User signed in` / `User signed out` (info, `userId`) and `Sign-in failed` (warn, `reason`, `errorType`). Tokens, codes and claims are never logged.
+
+### Authorization
+
+- Policy (`lib/auth/authorization.ts`): `user` may create tasks and list/read/update/delete their own; `admin` may do everything with every task (including legacy tasks). `can(user, action, task?)` decides single actions; `taskScope(user)` is the same rule as a Drizzle condition (`owner_id = user.id`, or none for admins). Keep the two in sync when the policy changes; the unit tests cover both.
+- Enforcement is in the data layer, not the UI:
+  - `lib/queries/tasks.ts` resolves the user itself with `requireUser()` (callers cannot pass another user) and filters with `taskScope()`; `getTaskById()` returns `null` for tasks the user may not read, so pages show the same "Task not found." as for missing tasks and other users' task IDs are not disclosed.
+  - `updateTask` / `deleteTask` add `taskScope()` to the `WHERE` clause of the single `UPDATE` / `DELETE`, so the check and the write are atomic; a task the user may not change returns "Task not found.". Editing never changes `owner_id`. `createTask` always sets `owner_id` to the signed-in user.
+- Roles live in `users.role` (`user` default, `admin`) and are read from the database on every request, so changes take effect on the next request (no restart, unlike the reference app's in-memory Casbin enforcer). IdP roles/groups are not used.
+- Grant or revoke admin from an operator-controlled environment; the user must have signed in once. Usernames must be unique (otherwise pass the user id from the `users` table):
+
+  ```sh
+  docker compose run --rm app pnpm run authz:grant-admin alice
+  docker compose run --rm app pnpm run authz:revoke-admin alice
+  ```
+
+  The logic is `setUserRole()` in `lib/auth/roles.ts`; `scripts/set-role.ts` is a thin CLI around it, run with `tsx` (dev dependency; the standalone production image does not contain it, so run the command from the dev image against the target `DATABASE_URL`).
+- Admins see no owner column; the UI is the same for every role.
 
 ### Configuration
 
@@ -169,12 +186,13 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
   - `components/ui/`: Reusable UI primitives
 - **`lib/`**: Shared utilities, queries, and Server Actions
   - `lib/db/`: Database client and schema
-  - `lib/queries/`: Server-side read queries (`getTasks`, `getTaskById`)
+  - `lib/queries/`: Server-side read queries (`getTasks`, `getTaskById`), scoped to the signed-in user
   - `lib/actions/`: Server Actions for CRUD mutations (`createTask`, `updateTask`, `deleteTask`)
   - `lib/validations/`: Zod schemas for input validation
   - `lib/constants/`: Shared task labels, colors, and `FormState` type
   - `lib/logger.ts`: Pino logger (`logger`, `createLogger`) and `errorFields()`
-  - `lib/auth/`: Authentication (`config`, `oidc`, `session`, `users`, `dal`, `return-to`, `messages`); `lib/actions/auth.ts`: `logout` Server Action
+  - `lib/auth/`: Authentication and authorization (`config`, `oidc`, `session`, `users`, `dal`, `return-to`, `messages`, `authorization`, `roles`); `lib/actions/auth.ts`: `logout` Server Action
+- **`scripts/set-role.ts`**: CLI behind `authz:grant-admin` / `authz:revoke-admin`
 
 ## Validation and error handling
 
@@ -226,7 +244,7 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
 | --- | --- | --- | --- |
 | Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`), logger (`lib/logger.ts`) and `onRequestError` (`instrumentation.ts`) |
 | Component | `__tests__/components/` | Vitest + React Testing Library (jsdom) | Client components in `components/tasks/` |
-| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`), Server Actions (`lib/actions`), and schema constraints / the `0001` backfill migration (`db/schema.test.ts`) against a real PostgreSQL engine |
+| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`) and Server Actions (`lib/actions`) including owner/admin authorization, sessions and roles (`auth/`), and schema constraints / the `0001` backfill migration (`db/schema.test.ts`) against a real PostgreSQL engine |
 | E2E | `e2e/` | Playwright (Chromium) | Full user flows through the built app and a real PostgreSQL |
 
 - Async Server Components (`app/**/page.tsx`) are not unit-tested; they are covered by E2E, as the Next.js docs recommend. Keep logic out of pages so it can be tested in `lib/`.
@@ -247,7 +265,7 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
 - Icon-only and per-row buttons carry an `aria-label` that includes the task title (e.g. `Delete {title}`); tests and E2E specs locate them by that accessible name.
 - Integration tests run against PGlite, an in-memory PostgreSQL (`@electric-sql/pglite`). Each file replaces `@/lib/db` with `createTestDb()` (applies the `drizzle/` migrations) and calls `resetDb()` in `beforeEach`; no running database is required. Mark these files with `// @vitest-environment node`. Simulate DB failures with `vi.spyOn(db, "insert")` etc.
 - Vitest sets `LOG_LEVEL=silent` (`vitest.config.mts`), so Pino writes nothing during tests. To assert logging, `vi.spyOn(logger, "error")` (from `@/lib/logger`) and check the fields; also assert that the raw error message is absent. To test output or redaction, build a logger with `createLogger({ level: "info", destination })`.
-- Server Action tests mock `@/lib/auth/dal` (`requireUser`) with a `vi.hoisted` spy that resolves to a user from `seedUser()`; make it throw `REDIRECT:/login` to test unauthenticated calls. Session tests (`__tests__/integration/auth/session.test.ts`) mock `next/headers` `cookies()` with an in-memory map and pass an explicit time to `readSession()`. `proxy.ts` is unit-tested with `new NextRequest(...)`.
+- Query and Server Action tests mock `@/lib/auth/dal` (`requireUser`) with a `vi.hoisted` spy that resolves to a user from `seedUser()` (pass `{ role: "admin" }` for admins); make it throw `REDIRECT:/login` to test unauthenticated calls. Seed tasks with the current user's `ownerId` (the actions test uses a local `seedOwnTasks()`), otherwise they belong to the legacy owner and are invisible to regular users. Session tests (`__tests__/integration/auth/session.test.ts`) mock `next/headers` `cookies()` with an in-memory map and pass an explicit time to `readSession()`. `proxy.ts` is unit-tested with `new NextRequest(...)`.
 - When testing Server Actions, mock `next/navigation`'s `redirect` to throw (as Next.js does) and assert with `rejects.toThrow("REDIRECT:...")`; mock `revalidatePath` from `next/cache`.
 - Write typed mocks in the Vitest 2+ form `vi.fn<(a: A) => R>()`; the old `vi.fn<[A], R>()` form fails `type-check`.
 - jsdom enforces form constraint validation: a form with an empty `required` field is never submitted, so fill required inputs before clicking submit.
@@ -260,7 +278,7 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
 - The `e2e` service (profile `test`, Dockerfile target `e2e`) uses the official Playwright image. `scripts/e2e.sh` runs `pnpm install`, `db:migrate`, `next build`, then `playwright test` against `next start`.
 - It talks to the `postgres-test` service (`tasks_test` on tmpfs), never the dev database. `e2e/support/db.ts` refuses any database whose name does not end in `_test`. `postgres-test` keeps running after `docker compose run --rm e2e`; stop it with `docker compose stop postgres-test` (its data is discarded).
 - E2E specs do not go through Keycloak. `signIn(context, { username, role, expiresInMs })` from `e2e/support/auth.ts` inserts a user and a session row directly and sets the `session` cookie; a negative `expiresInMs` creates an expired session. No `AUTH_*` variables are set in the `e2e` service, so `/auth/login` ends at `/login?reason=unavailable` and logout ends at `/login` (both are covered by `e2e/auth.spec.ts`). Verify the real Keycloak flow manually (see README).
-- Each spec calls `resetDatabase()` (truncates tasks and sessions, deletes all users except the legacy owner) and `signIn(context)` in `beforeEach`, and seeds rows directly with `seedTask()` from `e2e/support/db.ts` (owned by `LEGACY_USER_ID`); because the DB is shared, Playwright runs with `workers: 1`.
+- Each spec calls `resetDatabase()` (truncates tasks and sessions, deletes all users except the legacy owner) and `signIn(context)` in `beforeEach`, and seeds rows directly with `seedTask()` from `e2e/support/db.ts`. Seeded tasks belong to the most recently signed-in user unless `ownerId` is given; `e2e/authorization.spec.ts` covers user isolation (two browser contexts) and admin access; because the DB is shared, Playwright runs with `workers: 1`.
 - Only Chromium is configured. The Playwright image also ships Firefox and WebKit, so adding them to `projects` in `playwright.config.ts` is enough.
 - The Playwright image is glibc-based, so the `e2e` service has its own `e2e_node_modules` / `e2e_next` volumes. Do not share them with the Alpine `app` service.
 - Keep `@playwright/test` (pinned exactly) and the image tag in the Dockerfile `e2e` stage on the same version.

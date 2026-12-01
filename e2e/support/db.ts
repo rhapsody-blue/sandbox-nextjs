@@ -22,6 +22,8 @@ if (!new URL(databaseUrl).pathname.endsWith("_test")) {
 export const sql = postgres(databaseUrl, { max: 1, idle_timeout: 1 });
 
 interface SeedTask {
+  /** Defaults to the user most recently signed in with `signIn()`. */
+  ownerId?: string;
   title: string;
   description?: string | null;
   status?: TaskStatus;
@@ -33,21 +35,30 @@ interface SeedTask {
  * Remove all tasks, sessions and users (except the legacy owner created by the
  * migrations) so each test starts from a known state.
  */
+let defaultOwnerId: string = LEGACY_USER_ID;
+
+/** Called by `signIn()`; seeded tasks belong to this user by default. */
+export function setDefaultTaskOwner(userId: string) {
+  defaultOwnerId = userId;
+}
+
 export async function resetDatabase() {
+  defaultOwnerId = LEGACY_USER_ID;
   await sql`TRUNCATE TABLE tasks, sessions`;
   await sql`DELETE FROM users WHERE id <> ${LEGACY_USER_ID}`;
 }
 
 /**
- * Insert a task directly into the database and return its id. Tasks belong to
- * the legacy owner until sign-in exists (auth phase 2).
+ * Insert a task directly into the database and return its id. The owner
+ * defaults to the most recently signed-in user, so tasks seeded after
+ * `signIn()` are visible to that user.
  */
 export async function seedTask(task: SeedTask): Promise<string> {
   const createdAt = task.createdAt ?? new Date();
   const [row] = await sql<{ id: string }[]>`
     INSERT INTO tasks (owner_id, title, description, status, priority, created_at, updated_at)
     VALUES (
-      ${LEGACY_USER_ID},
+      ${task.ownerId ?? defaultOwnerId},
       ${task.title},
       ${task.description ?? null},
       ${task.status ?? "TODO"},

@@ -39,6 +39,14 @@ function expectFailureLogged(fields: Record<string, unknown>) {
   expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("connection lost");
 }
 
+/** Seed tasks owned by the signed-in test user. */
+function seedOwnTasks(rows: Parameters<typeof seedTasks>[1]) {
+  return seedTasks(
+    testDb,
+    rows.map((row) => ({ ownerId: currentUser.id, ...row }))
+  );
+}
+
 function formData(fields: Record<string, string>) {
   const data = new FormData();
   for (const [key, value] of Object.entries(fields)) data.append(key, value);
@@ -49,9 +57,9 @@ async function findTask(id: string) {
   return testDb.query.tasks.findFirst({ where: eq(tasks.id, id) });
 }
 
-describe("task Server Actions", () => {
-  let currentUser: User;
+let currentUser: User;
 
+describe("task Server Actions", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
@@ -77,7 +85,7 @@ describe("task Server Actions", () => {
     });
 
     it("updateTask redirects to login without updating", async () => {
-      const [seeded] = await seedTasks(testDb, [{ title: "Unchanged" }]);
+      const [seeded] = await seedOwnTasks([{ title: "Unchanged" }]);
 
       await expect(
         updateTask(seeded.id, initialState, formData({ title: "Changed", status: "DONE" }))
@@ -86,7 +94,7 @@ describe("task Server Actions", () => {
     });
 
     it("deleteTask redirects to login without deleting", async () => {
-      const [seeded] = await seedTasks(testDb, [{ title: "Keep" }]);
+      const [seeded] = await seedOwnTasks([{ title: "Keep" }]);
 
       await expect(deleteTask(seeded.id)).rejects.toThrow("REDIRECT:/login");
       expect(await findTask(seeded.id)).toBeDefined();
@@ -158,7 +166,7 @@ describe("task Server Actions", () => {
 
   describe("updateTask", () => {
     it("updates the task, revalidates related paths and redirects", async () => {
-      const [seeded] = await seedTasks(testDb, [
+      const [seeded] = await seedOwnTasks([
         { title: "Old title", priority: "LOW" },
       ]);
 
@@ -182,7 +190,7 @@ describe("task Server Actions", () => {
 
     it("keeps priority and dueDate when those fields are not submitted", async () => {
       const dueDate = new Date("2025-01-15T00:00:00Z");
-      const [seeded] = await seedTasks(testDb, [
+      const [seeded] = await seedOwnTasks([
         { title: "Keep fields", priority: "HIGH", dueDate },
       ]);
 
@@ -196,7 +204,7 @@ describe("task Server Actions", () => {
     });
 
     it("clears dueDate when an empty dueDate is submitted", async () => {
-      const [seeded] = await seedTasks(testDb, [
+      const [seeded] = await seedOwnTasks([
         { title: "Clear due date", dueDate: new Date("2025-01-15T00:00:00Z") },
       ]);
 
@@ -212,7 +220,7 @@ describe("task Server Actions", () => {
     });
 
     it("returns field errors for invalid input without updating", async () => {
-      const [seeded] = await seedTasks(testDb, [{ title: "Unchanged" }]);
+      const [seeded] = await seedOwnTasks([{ title: "Unchanged" }]);
 
       const result = await updateTask(
         seeded.id,
@@ -247,7 +255,7 @@ describe("task Server Actions", () => {
     });
 
     it("returns a form error when the update fails", async () => {
-      const [seeded] = await seedTasks(testDb, [{ title: "Task" }]);
+      const [seeded] = await seedOwnTasks([{ title: "Task" }]);
       vi.spyOn(testDb, "update").mockImplementationOnce(() => {
         throw new Error("connection lost");
       });
@@ -268,7 +276,7 @@ describe("task Server Actions", () => {
 
   describe("deleteTask", () => {
     it("deletes the task, revalidates and redirects home", async () => {
-      const [seeded] = await seedTasks(testDb, [{ title: "Delete me" }]);
+      const [seeded] = await seedOwnTasks([{ title: "Delete me" }]);
 
       await expect(deleteTask(seeded.id)).rejects.toThrow("REDIRECT:/");
 
@@ -294,7 +302,7 @@ describe("task Server Actions", () => {
     });
 
     it("returns a form error when the delete fails", async () => {
-      const [seeded] = await seedTasks(testDb, [{ title: "Task" }]);
+      const [seeded] = await seedOwnTasks([{ title: "Task" }]);
       vi.spyOn(testDb, "delete").mockImplementationOnce(() => {
         throw new Error("connection lost");
       });
@@ -305,6 +313,65 @@ describe("task Server Actions", () => {
       });
       expect(await findTask(seeded.id)).toBeDefined();
       expectFailureLogged({ action: "deleteTask", taskId: seeded.id });
+    });
+  });
+
+  describe("authorization", () => {
+    it("treats another user's task as missing on update", async () => {
+      const other = await seedUser(testDb);
+      const [task] = await seedTasks(testDb, [{ title: "Not mine", ownerId: other.id }]);
+
+      const result = await updateTask(
+        task.id,
+        initialState,
+        formData({ title: "Hijacked", status: "DONE" })
+      );
+
+      expect(result).toEqual({ success: false, errors: { _form: ["Task not found."] } });
+      expect((await findTask(task.id))!.title).toBe("Not mine");
+      expect(mockRevalidatePath).not.toHaveBeenCalled();
+    });
+
+    it("treats another user's task as missing on delete", async () => {
+      const other = await seedUser(testDb);
+      const [task] = await seedTasks(testDb, [{ title: "Not mine", ownerId: other.id }]);
+
+      expect(await deleteTask(task.id)).toEqual({
+        success: false,
+        errors: { _form: ["Task not found."] },
+      });
+      expect(await findTask(task.id)).toBeDefined();
+    });
+
+    it("does not let regular users change legacy tasks", async () => {
+      const [legacy] = await seedTasks(testDb, [{ title: "Legacy" }]);
+
+      expect(await deleteTask(legacy.id)).toEqual({
+        success: false,
+        errors: { _form: ["Task not found."] },
+      });
+    });
+
+    it("lets an admin update and delete any task", async () => {
+      const admin = await seedUser(testDb, { role: "admin" });
+      mockRequireUser.mockResolvedValue(admin);
+      const other = await seedUser(testDb);
+      const [first, second] = await seedTasks(testDb, [
+        { title: "Someone else's", ownerId: other.id },
+        { title: "Legacy" },
+      ]);
+
+      await expect(
+        updateTask(first.id, initialState, formData({ title: "Edited by admin", status: "DONE" }))
+      ).rejects.toThrow(`REDIRECT:/tasks/${first.id}`);
+      await expect(deleteTask(second.id)).rejects.toThrow("REDIRECT:/");
+
+      expect(await findTask(first.id)).toMatchObject({
+        title: "Edited by admin",
+        // Editing never transfers ownership.
+        ownerId: other.id,
+      });
+      expect(await findTask(second.id)).toBeUndefined();
     });
   });
 });

@@ -7,7 +7,6 @@ import { PageLoading } from "@/components/layout/page-loading";
 import { TaskForm } from "@/components/tasks/task-form";
 import { Card } from "@/components/ui/card";
 import { updateTask } from "@/lib/actions/tasks";
-import { requireUser } from "@/lib/auth/dal";
 import { getTaskById } from "@/lib/queries/tasks";
 
 type Params = PageProps<"/tasks/[id]/edit">["params"];
@@ -22,7 +21,6 @@ export default function EditTaskPage({ params }: PageProps<"/tasks/[id]/edit">) 
 }
 
 async function EditTaskContent({ params }: { params: Params }) {
-  await requireUser();
   const { id } = await params;
   const task = await getTaskById(id);
 

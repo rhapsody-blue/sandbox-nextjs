@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { taskScope } from "@/lib/auth/authorization";
 import { requireUser } from "@/lib/auth/dal";
 import { tasks, type NewTask } from "@/lib/db/schema";
 import {
@@ -84,8 +85,7 @@ export async function updateTask(
   _prevState: FormState,
   formData: FormData
 ): Promise<FormState> {
-  // Authentication only; owner checks are added with authorization (phase 3).
-  await requireUser();
+  const user = await requireUser();
 
   if (!taskIdSchema.safeParse(id).success) {
     return {
@@ -136,7 +136,9 @@ export async function updateTask(
     const [updatedTask] = await db
       .update(tasks)
       .set(updatePayload)
-      .where(eq(tasks.id, id))
+      // Tasks the user may not change behave like missing tasks, so other
+      // users' task IDs are not disclosed.
+      .where(and(eq(tasks.id, id), taskScope(user)))
       .returning({ id: tasks.id });
 
     if (!updatedTask) {
@@ -172,8 +174,7 @@ export async function updateTask(
  * Server Action for delete button.
  */
 export async function deleteTask(id: string): Promise<FormState> {
-  // Authentication only; owner checks are added with authorization (phase 3).
-  await requireUser();
+  const user = await requireUser();
 
   if (!taskIdSchema.safeParse(id).success) {
     return {
@@ -187,7 +188,9 @@ export async function deleteTask(id: string): Promise<FormState> {
   try {
     const [deletedTask] = await db
       .delete(tasks)
-      .where(eq(tasks.id, id))
+      // Tasks the user may not change behave like missing tasks, so other
+      // users' task IDs are not disclosed.
+      .where(and(eq(tasks.id, id), taskScope(user)))
       .returning({ id: tasks.id });
 
     if (!deletedTask) {

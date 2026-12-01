@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { PageLoading } from "@/components/layout/page-loading";
 import { TaskDetail } from "@/components/tasks/task-detail";
-import { requireUser } from "@/lib/auth/dal";
 import { getTaskById } from "@/lib/queries/tasks";
 
 type Params = PageProps<"/tasks/[id]">["params"];
@@ -22,7 +21,6 @@ export default function TaskDetailPage({ params }: PageProps<"/tasks/[id]">) {
 }
 
 async function TaskDetailContent({ params }: { params: Params }) {
-  await requireUser();
   const { id } = await params;
   const task = await getTaskById(id);
 

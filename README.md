@@ -28,7 +28,14 @@ docker compose up
 
 `docker compose up` also starts a development-only Keycloak at <http://localhost:8180> (admin console `admin` / `admin`) with the `task-app` realm and test users `alice` / `alice` and `bob` / `bob`. These credentials are for local development only.
 
-Open <http://localhost:3000>: you are sent to the login page. Click **Log in**, sign in as `alice` on Keycloak, and you return to the app with "Signed in as alice" in the sidebar. **Log out** ends both the app session and the Keycloak session. Task ownership is recorded, but per-user task visibility (authorization) is not implemented yet. See the Authentication section in `AGENTS.md` for the design and the variables needed to switch to Amazon Cognito.
+Open <http://localhost:3000>: you are sent to the login page. Click **Log in**, sign in as `alice` on Keycloak, and you return to the app with "Signed in as alice" in the sidebar. **Log out** ends both the app session and the Keycloak session. Each user sees only their own tasks: create a task as `alice`, log out, sign in as `bob`, and Alice's task is not listed (opening its URL shows "Task not found."). Admins see every task. Grant or revoke the admin role after the user has signed in once (takes effect on the next request):
+
+```sh
+docker compose run --rm app pnpm run authz:grant-admin bob
+docker compose run --rm app pnpm run authz:revoke-admin bob
+```
+
+See the Authentication and authorization section in `AGENTS.md` for the design and the variables needed to switch to Amazon Cognito.
 
 ## Database
 
@@ -164,7 +171,7 @@ For local non-Docker execution, copy `.env.example` to `.env.local` and adjust `
 | Variable | Description |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `APP_URL`, `AUTH_ISSUER`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`, `AUTH_BACKCHANNEL_ORIGIN`, `AUTH_LOGOUT_URL` | Sign-in configuration; see Authentication in `AGENTS.md`. Docker Compose sets them for the local Keycloak |
+| `APP_URL`, `AUTH_ISSUER`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`, `AUTH_BACKCHANNEL_ORIGIN`, `AUTH_LOGOUT_URL` | Sign-in configuration; see Authentication and authorization in `AGENTS.md`. Docker Compose sets them for the local Keycloak |
 | `LOG_LEVEL` | Minimum Pino log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`). Defaults to `info`; Docker Compose forwards the host value, e.g. `LOG_LEVEL=debug docker compose up` |
 
 ## Code Quality

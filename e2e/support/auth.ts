@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
 import type { UserRole } from "@/lib/db/schema";
-import { sql } from "./db";
+import { setDefaultTaskOwner, sql } from "./db";
 
 const BASE_URL = `http://localhost:${process.env.PORT ?? 3000}`;
 // APP_URL is plain HTTP in E2E, so the app uses the unprefixed cookie name.
@@ -17,6 +17,8 @@ interface SignInOptions {
 /**
  * Signs the browser context in without the identity provider: inserts a user
  * and a session row directly and sets the session cookie. Returns the user id.
+ * Tasks seeded afterwards with `seedTask()` belong to this user by default.
+ * Signing in again in the same context replaces the session cookie.
  */
 export async function signIn(
   context: BrowserContext,
@@ -38,6 +40,7 @@ export async function signIn(
       ${new Date(now + 10 * 60 * 60_000)}
     )
   `;
+  setDefaultTaskOwner(user.id);
   await context.addCookies([
     { name: SESSION_COOKIE, value: token, url: BASE_URL, httpOnly: true, sameSite: "Lax" },
   ]);
