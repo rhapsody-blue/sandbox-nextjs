@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     "playwright-report/**",
     "test-results/**",
     "blob-report/**",
+    // Storybook build output:
+    "storybook-static/**",
   ]),
 ]);
 

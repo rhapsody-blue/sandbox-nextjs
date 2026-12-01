@@ -22,6 +22,9 @@ This ensures future AI agents and developers have accurate, up-to-date guidance.
   - `lib/`: Shared utilities, database client, and Server Actions
   - `__tests__/`: Vitest unit, component and integration tests; `test/`: shared Vitest setup, fixtures and helpers
   - `e2e/`: Playwright specs; `scripts/e2e.sh`: entry point of the `e2e` Docker service
+  - `.storybook/`: Storybook configuration; stories live next to components as `*.stories.tsx`
+  - `.husky/`: Git hooks (`pre-commit` runs lint-staged)
+  - `.devcontainer/`: Dev container definition (attaches to the `app` Compose service)
 
 ## Runtime and dependencies
 
@@ -31,6 +34,14 @@ This ensures future AI agents and developers have accurate, up-to-date guidance.
 - After changing `package.json`, update dependencies with `docker compose run --rm app pnpm install`.
 - Build scripts for native/binary dependencies (such as `esbuild`) must be explicitly approved in `pnpm-workspace.yaml` (`allowBuilds`).
 - Dependencies are managed with Docker volumes (`node_modules`) to persist across container restarts.
+- Node 20 constraint: some newer tool majors require Node 22+. `lint-staged` is kept on v16 (v17 needs Node >= 22.22.1). Check `pnpm audit engines` before upgrading tools.
+
+## Dev container
+
+- `.devcontainer/devcontainer.json` reuses `docker-compose.yml`: it attaches to the `app` service (workspace `/app`), also starts `postgres`, keeps the service's own command (`overrideCommand: false`, so the Next.js dev server starts as usual) and forwards ports 3000 and 6006.
+- Inside the dev container, run commands directly (`pnpm run lint`, `pnpm exec vitest run`, ...) instead of `docker compose run --rm app ...`.
+- E2E tests need the separate `e2e` service and Docker, so run `docker compose run --rm e2e` from the host.
+- The `dev` image installs `git` (for husky / lint-staged) and marks `/app` as a `safe.directory`, because the bind-mounted repository is owned by the host user.
 
 ## Available scripts
 
@@ -52,12 +63,18 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - `test:components`: Run component tests in `__tests__/components`
 - `test:coverage`: Run all tests with V8 coverage
 - `test:e2e` (`:ui`, `:headed`, `:debug`, `:report`): Playwright commands; normally run through the `e2e` service (`docker compose run --rm e2e`) instead of the `app` container, which has no browsers
+- `storybook`: Start the Storybook dev server on port 6006 (use the `storybook` Compose service, see below)
+- `build-storybook`: Build static Storybook into `storybook-static/` (git-ignored)
+- `prepare`: Install husky Git hooks (runs automatically on `pnpm install`)
 
 ## Code quality
 
 - ESLint is configured with `eslint-config-next` for Next.js best practices.
 - Run `docker compose run --rm app pnpm run type-check` to check TypeScript types.
 - Run `docker compose run --rm app pnpm run lint:fix` to automatically fix ESLint issues.
+- A husky `pre-commit` hook runs lint-staged, which runs `eslint --fix --max-warnings=0` on staged JS/TS files (config: `lint-staged` in `package.json`). Biome is intentionally not used.
+  - The hook detects where it runs: inside a container (`/.dockerenv` exists, e.g. the dev container) it calls `pnpm exec lint-staged` directly; on the host it runs `docker compose run --rm --no-deps -T app pnpm exec lint-staged`. Docker must be running to commit from the host.
+  - Hooks are installed by `pnpm install` (`prepare: husky` sets `core.hooksPath` to `.husky/_`). If they are missing, run `docker compose run --rm --no-deps app pnpm run prepare`.
 - **All comments and strings in source code should be in English.**
 
 ## Claude Code configuration
@@ -109,6 +126,27 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Form components use `useActionState` to display validation errors.
 - Database and system errors are stored in `errors._form` for display at the form level.
 
+## Security headers
+
+- `next.config.ts` sends a Content Security Policy and `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` on every route, and disables `X-Powered-By`.
+- `script-src` includes `'unsafe-inline'` because Next.js injects inline scripts. A nonce-based CSP would remove it but forces dynamic rendering of every page, which defeats Cache Components / Partial Prerendering. Development additionally allows `'unsafe-eval'` and `ws:` (HMR).
+- Fonts are self-hosted by `next/font`, so `font-src 'self'` is enough. When adding an external resource (images, analytics, ...), extend the matching directive.
+
+## Deployment
+
+- `Dockerfile` target `runner` is the standalone production image (`node server.js`). It contains no migrations or drizzle-kit.
+- Apply migrations with the `migrate` target (a one-off job), e.g. `docker build --target migrate -t sandbox-nextjs-migrate . && docker run --rm -e DATABASE_URL=... sandbox-nextjs-migrate`.
+- No health check endpoint exists yet; add one (e.g. `app/api/health/route.ts`) when a Docker healthcheck or load balancer needs it.
+
+## Storybook
+
+- Storybook 10 with `@storybook/nextjs-vite` (`next/link`, `next/navigation`, `next/font` work in stories; `nextjs.appDirectory` is enabled in `.storybook/preview.ts`).
+- Start it with `docker compose --profile storybook up storybook` and open `http://localhost:6006`. Build static output with `docker compose run --rm app pnpm run build-storybook`.
+- The app compiles Tailwind through `@tailwindcss/turbopack`, which Vite cannot use, so `.storybook/main.ts` adds `@tailwindcss/vite` in `viteFinal`. `app/globals.css` is imported in `preview.ts`.
+- Stories are colocated (`components/**/*.stories.tsx`). Components that receive mutations as props (`TaskForm`, `DeleteTaskButton`) get fake actions built with `fn()` from `storybook/test`.
+- `TaskList` and `TaskDetail` import the `deleteTask` Server Action (and therefore `@/lib/db`) directly, so they have no stories; importing them in Storybook would require a database connection.
+- The `"use client"` "module level directive may not be preserved" warnings during `build-storybook` are expected and harmless.
+
 ## Testing
 
 ### Test layers
@@ -158,9 +196,9 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
 ## Styling
 
-- Tailwind CSS v4 is used for styling.
-- The project uses the default Tailwind configuration.
-- Global styles are in `app/globals.css` (only Tailwind directives).
+- Tailwind CSS v4 is used for styling (compiled by `@tailwindcss/turbopack`; no `tailwind.config`).
+- `app/globals.css` imports Tailwind, `tw-animate-css` (animation utilities such as `animate-in` / `fade-in-*`) and `shadcn/tailwind.css` (variants such as `data-open:` / `data-closed:` mapped to Radix `data-state`), then defines the theme tokens. The shadcn/ui components in `components/ui/` rely on both imports.
+- `cn()` in `lib/utils.ts` is `twMerge(clsx(...))`. tailwind-merge is required: without it, a `className` override such as `p-0` loses to a component default like `py-(--card-spacing)` because Tailwind orders the generated CSS, not the class string.
 
 ## Common tasks
 
@@ -204,6 +242,12 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
   ```sh
   docker compose run --rm app pnpm exec vitest run
+  ```
+
+- **Start Storybook**:
+
+  ```sh
+  docker compose --profile storybook up storybook
   ```
 
 - **Run E2E tests**:

@@ -15,7 +15,7 @@ export async function getTasks() {
     return allTasks;
   } catch (error) {
     console.error("Failed to fetch tasks:", error);
-    throw new Error("Failed to fetch tasks");
+    throw new Error("Failed to fetch tasks", { cause: error });
   }
 }
 
@@ -36,6 +36,6 @@ export async function getTaskById(id: string) {
     return task ?? null;
   } catch (error) {
     console.error(`Failed to fetch task with id ${id}:`, error);
-    throw new Error("Failed to fetch task");
+    throw new Error("Failed to fetch task", { cause: error });
   }
 }

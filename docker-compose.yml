@@ -20,6 +20,23 @@ services:
     stdin_open: true
     tty: true
 
+  # Storybook dev server for UI components (http://localhost:6006).
+  # Usage: docker compose --profile storybook up storybook
+  storybook:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    container_name: sandbox-nextjs-storybook
+    ports:
+      - "6006:6006"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    command: sh -c "pnpm install && pnpm run storybook"
+    profiles:
+      - storybook
+
   postgres:
     image: postgres:15-alpine
     container_name: sandbox-nextjs-postgres

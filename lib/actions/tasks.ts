@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { tasks, type NewTask } from "@/lib/db/schema";
 import {
@@ -33,7 +34,7 @@ export async function createTask(
   if (!result.success) {
     return {
       success: false,
-      errors: result.error.flatten().fieldErrors,
+      errors: z.flattenError(result.error).fieldErrors,
     };
   }
 
@@ -100,7 +101,7 @@ export async function updateTask(
   if (!result.success) {
     return {
       success: false,
-      errors: result.error.flatten().fieldErrors,
+      errors: z.flattenError(result.error).fieldErrors,
     };
   }
 
@@ -109,7 +110,6 @@ export async function updateTask(
       title: result.data.title,
       description: result.data.description || null,
       status: result.data.status,
-      updatedAt: new Date(),
     };
 
     if (hasPriority && result.data.priority !== undefined) {

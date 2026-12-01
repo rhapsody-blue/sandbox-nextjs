@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -15,7 +15,12 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Task Manager",
-  description: "A simple task management application",
+  description:
+    "Create and manage tasks with status, descriptions, and editing tools.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f8f8fc",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -1,0 +1,9 @@
+# Lint staged files with ESLint (config: "lint-staged" in package.json).
+# Inside a container (dev container, `docker compose run`) run lint-staged
+# directly; on the host, run it in the `app` container because Node.js and
+# pnpm are not installed there.
+if [ -f /.dockerenv ]; then
+  pnpm exec lint-staged
+else
+  docker compose run --rm --no-deps -T app pnpm exec lint-staged
+fi

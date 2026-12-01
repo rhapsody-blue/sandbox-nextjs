@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/db/schema";
 
-export const taskIdSchema = z.string().uuid();
+export const taskIdSchema = z.uuid();
 
 const baseTaskFields = {
   title: z

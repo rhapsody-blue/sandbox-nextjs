@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* Animation utilities (animate-in, fade-in-*, zoom-in-*, ...) used by shadcn/ui. */
+@import "tw-animate-css";
+/* shadcn/ui variants such as data-open / data-closed mapped to Radix data-state. */
+@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 

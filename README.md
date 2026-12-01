@@ -124,6 +124,33 @@ The test database keeps running after the E2E run. Stop it when you are done (it
 docker compose stop postgres-test
 ```
 
+## Storybook
+
+Start Storybook for UI components at <http://localhost:6006>:
+
+```sh
+docker compose --profile storybook up storybook
+```
+
+Build a static Storybook (`storybook-static/`):
+
+```sh
+docker compose run --rm app pnpm run build-storybook
+```
+
+## Dev Container
+
+Open the repository in VS Code and choose **Dev Containers: Reopen in Container**. It attaches to the `app` service (with `postgres`), starts the Next.js dev server, and forwards ports 3000 and 6006. Inside the container, run commands directly (for example `pnpm run lint`). Run E2E tests from the host with `docker compose run --rm e2e`.
+
+## Deployment
+
+The `runner` Dockerfile target is the standalone production image. Apply migrations with the `migrate` target before starting it:
+
+```sh
+docker build --target migrate -t sandbox-nextjs-migrate .
+docker run --rm -e DATABASE_URL=postgresql://... sandbox-nextjs-migrate
+```
+
 ## Environment Variables
 
 For local non-Docker execution, copy `.env.example` to `.env.local` and adjust `DATABASE_URL` as needed.
@@ -147,3 +174,5 @@ Fix ESLint issues:
 ```sh
 docker compose run --rm app pnpm run lint:fix
 ```
+
+A pre-commit hook (husky + lint-staged) runs `eslint --fix` on staged files. From the host it runs inside the `app` container, so Docker must be running when you commit.
