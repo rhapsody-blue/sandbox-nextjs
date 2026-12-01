@@ -3,9 +3,11 @@ import { Plus } from "lucide-react";
 import { PageContent } from "@/components/layout/page-content";
 import { TaskList } from "@/components/tasks/task-list";
 import { Button } from "@/components/ui/button";
+import { requireUser } from "@/lib/auth/dal";
 import { getTasks } from "@/lib/queries/tasks";
 
 export default async function HomePage() {
+  await requireUser();
   const tasks = await getTasks();
 
   return (

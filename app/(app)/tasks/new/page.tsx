@@ -1,13 +1,19 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PageContent } from "@/components/layout/page-content";
 import { TaskForm } from "@/components/tasks/task-form";
 import { Card } from "@/components/ui/card";
 import { createTask } from "@/lib/actions/tasks";
+import { RequireSession } from "@/components/auth/require-session";
 
 export default function NewTaskPage() {
   return (
     <PageContent narrow>
+      <Suspense fallback={null}>
+        <RequireSession />
+      </Suspense>
+
       <Link
         className="mb-6 inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-primary"
         href="/"

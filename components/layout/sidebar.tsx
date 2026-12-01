@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Check, ListTodo } from "lucide-react";
+import { UserMenu } from "@/components/layout/user-menu";
 
 export function Sidebar() {
   return (
@@ -23,6 +25,10 @@ export function Sidebar() {
           Tasks
         </Link>
       </nav>
+
+      <Suspense fallback={null}>
+        <UserMenu />
+      </Suspense>
     </aside>
   );
 }

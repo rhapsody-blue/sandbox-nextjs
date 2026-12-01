@@ -1,17 +1,28 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageContent } from "@/components/layout/page-content";
+import { PageLoading } from "@/components/layout/page-loading";
 import { TaskForm } from "@/components/tasks/task-form";
 import { Card } from "@/components/ui/card";
 import { updateTask } from "@/lib/actions/tasks";
+import { requireUser } from "@/lib/auth/dal";
 import { getTaskById } from "@/lib/queries/tasks";
 
-interface EditTaskPageProps {
-  params: Promise<{ id: string }>;
+type Params = PageProps<"/tasks/[id]/edit">["params"];
+
+/** See `../page.tsx` for why the content has its own Suspense boundary. */
+export default function EditTaskPage({ params }: PageProps<"/tasks/[id]/edit">) {
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <EditTaskContent params={params} />
+    </Suspense>
+  );
 }
 
-export default async function EditTaskPage({ params }: EditTaskPageProps) {
+async function EditTaskContent({ params }: { params: Params }) {
+  await requireUser();
   const { id } = await params;
   const task = await getTaskById(id);
 

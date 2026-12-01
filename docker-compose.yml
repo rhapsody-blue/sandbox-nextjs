@@ -14,6 +14,14 @@ services:
     environment:
       - DATABASE_URL=postgresql://user:password@postgres:5432/tasks_db
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      # Sign-in through the local Keycloak (development-only client secret).
+      - APP_URL=http://localhost:3000
+      - AUTH_ISSUER=http://localhost:8180/realms/task-app
+      - AUTH_CLIENT_ID=task-next
+      - AUTH_CLIENT_SECRET=task-next-dev-secret
+      # The issuer URL is only reachable from the browser; server-side OIDC
+      # requests go to Keycloak over the Compose network instead.
+      - AUTH_BACKCHANNEL_ORIGIN=http://keycloak:8080
     command: sh -c "pnpm install && pnpm run db:migrate && pnpm dev"
     depends_on:
       postgres:

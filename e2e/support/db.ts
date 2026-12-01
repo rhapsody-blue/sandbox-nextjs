@@ -19,7 +19,7 @@ if (!new URL(databaseUrl).pathname.endsWith("_test")) {
 }
 
 // Close idle connections quickly so the worker process can exit.
-const sql = postgres(databaseUrl, { max: 1, idle_timeout: 1 });
+export const sql = postgres(databaseUrl, { max: 1, idle_timeout: 1 });
 
 interface SeedTask {
   title: string;
@@ -29,9 +29,13 @@ interface SeedTask {
   createdAt?: Date;
 }
 
-/** Remove all tasks so each test starts from a known state. */
-export async function resetTasks() {
-  await sql`TRUNCATE TABLE tasks`;
+/**
+ * Remove all tasks, sessions and users (except the legacy owner created by the
+ * migrations) so each test starts from a known state.
+ */
+export async function resetDatabase() {
+  await sql`TRUNCATE TABLE tasks, sessions`;
+  await sql`DELETE FROM users WHERE id <> ${LEGACY_USER_ID}`;
 }
 
 /**

@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { deleteTaskDirectly, resetTasks, seedTask } from "./support/db";
+import { signIn } from "./support/auth";
+import { deleteTaskDirectly, resetDatabase, seedTask } from "./support/db";
 
 const MISSING_ID = "00000000-0000-4000-8000-000000000000";
 
-test.beforeEach(async () => {
-  await resetTasks();
+test.beforeEach(async ({ context }) => {
+  await resetDatabase();
+  await signIn(context);
 });
 
 test("shows the global 404 page for an unknown route", async ({ page }) => {

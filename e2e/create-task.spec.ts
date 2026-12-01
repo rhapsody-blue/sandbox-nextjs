@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { countTasks, resetTasks } from "./support/db";
+import { signIn } from "./support/auth";
+import { countTasks, resetDatabase } from "./support/db";
 
 const UUID_PATH = /\/tasks\/[0-9a-f-]{36}$/;
 
-test.beforeEach(async () => {
-  await resetTasks();
+test.beforeEach(async ({ context }) => {
+  await resetDatabase();
+  await signIn(context);
 });
 
 test("creates a task and shows it on the detail page and in the list", async ({

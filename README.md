@@ -24,9 +24,11 @@ docker compose run --rm app pnpm install
 docker compose up
 ```
 
-## Local Keycloak (authentication, in progress)
+## Local Keycloak (authentication)
 
-`docker compose up` also starts a development-only Keycloak at <http://localhost:8180> (admin console `admin` / `admin`) with the `task-app` realm and test users `alice` / `alice` and `bob` / `bob`. The application does not use it yet; see the Authentication section in `AGENTS.md`.
+`docker compose up` also starts a development-only Keycloak at <http://localhost:8180> (admin console `admin` / `admin`) with the `task-app` realm and test users `alice` / `alice` and `bob` / `bob`. These credentials are for local development only.
+
+Open <http://localhost:3000>: you are sent to the login page. Click **Log in**, sign in as `alice` on Keycloak, and you return to the app with "Signed in as alice" in the sidebar. **Log out** ends both the app session and the Keycloak session. Task ownership is recorded, but per-user task visibility (authorization) is not implemented yet. See the Authentication section in `AGENTS.md` for the design and the variables needed to switch to Amazon Cognito.
 
 ## Database
 
@@ -162,6 +164,7 @@ For local non-Docker execution, copy `.env.example` to `.env.local` and adjust `
 | Variable | Description |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection string |
+| `APP_URL`, `AUTH_ISSUER`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`, `AUTH_BACKCHANNEL_ORIGIN`, `AUTH_LOGOUT_URL` | Sign-in configuration; see Authentication in `AGENTS.md`. Docker Compose sets them for the local Keycloak |
 | `LOG_LEVEL` | Minimum Pino log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`). Defaults to `info`; Docker Compose forwards the host value, e.g. `LOG_LEVEL=debug docker compose up` |
 
 ## Code Quality

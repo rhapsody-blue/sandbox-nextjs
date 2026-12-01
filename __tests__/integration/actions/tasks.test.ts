@@ -2,21 +2,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { LEGACY_USER_ID, tasks } from "@/lib/db/schema";
+import { tasks, type User } from "@/lib/db/schema";
 import { createTask, deleteTask, updateTask } from "@/lib/actions/tasks";
 import { logger } from "@/lib/logger";
-import { resetDb, seedTasks, type TestDb } from "@/test/helpers/database";
+import { resetDb, seedTasks, seedUser, type TestDb } from "@/test/helpers/database";
 
-const { mockRedirect, mockRevalidatePath } = vi.hoisted(() => ({
+const { mockRedirect, mockRevalidatePath, mockRequireUser } = vi.hoisted(() => ({
   // Next.js' redirect() throws to stop execution; mimic that.
   mockRedirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
   }),
   mockRevalidatePath: vi.fn(),
+  mockRequireUser: vi.fn<() => Promise<User>>(),
 }));
 
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }));
 vi.mock("next/cache", () => ({ revalidatePath: mockRevalidatePath }));
+vi.mock("@/lib/auth/dal", () => ({ requireUser: mockRequireUser }));
 vi.mock("@/lib/db", async () => {
   const { createTestDb } = await import("@/test/helpers/database");
   return { db: await createTestDb() };
@@ -48,11 +50,47 @@ async function findTask(id: string) {
 }
 
 describe("task Server Actions", () => {
+  let currentUser: User;
+
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.spyOn(logger, "error");
     await resetDb(testDb);
+    currentUser = await seedUser(testDb);
+    mockRequireUser.mockResolvedValue(currentUser);
+  });
+
+  describe("authentication", () => {
+    // requireUser() redirects to /login when there is no valid session.
+    beforeEach(() => {
+      mockRequireUser.mockImplementation(() => {
+        throw new Error("REDIRECT:/login");
+      });
+    });
+
+    it("createTask redirects to login without inserting", async () => {
+      await expect(
+        createTask(initialState, formData({ title: "Task" }))
+      ).rejects.toThrow("REDIRECT:/login");
+      expect(await testDb.query.tasks.findMany()).toHaveLength(0);
+    });
+
+    it("updateTask redirects to login without updating", async () => {
+      const [seeded] = await seedTasks(testDb, [{ title: "Unchanged" }]);
+
+      await expect(
+        updateTask(seeded.id, initialState, formData({ title: "Changed", status: "DONE" }))
+      ).rejects.toThrow("REDIRECT:/login");
+      expect((await findTask(seeded.id))!.title).toBe("Unchanged");
+    });
+
+    it("deleteTask redirects to login without deleting", async () => {
+      const [seeded] = await seedTasks(testDb, [{ title: "Keep" }]);
+
+      await expect(deleteTask(seeded.id)).rejects.toThrow("REDIRECT:/login");
+      expect(await findTask(seeded.id)).toBeDefined();
+    });
   });
 
   describe("createTask", () => {
@@ -77,8 +115,7 @@ describe("task Server Actions", () => {
         priority: "HIGH",
       });
       expect(task.dueDate).toBeInstanceOf(Date);
-      // Interim until sign-in exists (auth phase 2).
-      expect(task.ownerId).toBe(LEGACY_USER_ID);
+      expect(task.ownerId).toBe(currentUser.id);
       expect(mockRevalidatePath).toHaveBeenCalledWith("/");
       expect(mockRedirect).toHaveBeenCalledWith(`/tasks/${task.id}`);
     });

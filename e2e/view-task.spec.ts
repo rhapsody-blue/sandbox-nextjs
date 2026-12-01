@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { resetTasks, seedTask } from "./support/db";
+import { signIn } from "./support/auth";
+import { resetDatabase, seedTask } from "./support/db";
 
-test.beforeEach(async () => {
-  await resetTasks();
+test.beforeEach(async ({ context }) => {
+  await resetDatabase();
+  await signIn(context);
 });
 
 test("shows all task information and actions", async ({ page }) => {

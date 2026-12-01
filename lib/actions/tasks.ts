@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { LEGACY_USER_ID, tasks, type NewTask } from "@/lib/db/schema";
+import { requireUser } from "@/lib/auth/dal";
+import { tasks, type NewTask } from "@/lib/db/schema";
 import {
   createTaskSchema,
   taskIdSchema,
@@ -22,6 +23,8 @@ export async function createTask(
   _prevState: FormState,
   formData: FormData
 ): Promise<FormState> {
+  const user = await requireUser();
+
   const rawData = {
     title: formData.get("title"),
     description: formData.get("description") || undefined,
@@ -45,9 +48,7 @@ export async function createTask(
     const [newTask] = await db
       .insert(tasks)
       .values({
-        // Interim until sign-in exists (auth phase 2): new tasks belong to the
-        // legacy owner. Replace with the signed-in user's id.
-        ownerId: LEGACY_USER_ID,
+        ownerId: user.id,
         title: result.data.title,
         description: result.data.description || null,
         status: result.data.status,
@@ -83,6 +84,9 @@ export async function updateTask(
   _prevState: FormState,
   formData: FormData
 ): Promise<FormState> {
+  // Authentication only; owner checks are added with authorization (phase 3).
+  await requireUser();
+
   if (!taskIdSchema.safeParse(id).success) {
     return {
       success: false,
@@ -168,6 +172,9 @@ export async function updateTask(
  * Server Action for delete button.
  */
 export async function deleteTask(id: string): Promise<FormState> {
+  // Authentication only; owner checks are added with authorization (phase 3).
+  await requireUser();
+
   if (!taskIdSchema.safeParse(id).success) {
     return {
       success: false,

@@ -106,11 +106,43 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
   - `tasks.owner_id`: required FK to `users.id` (`ON DELETE NO ACTION`, so a user who still owns tasks cannot be deleted), indexed.
 - `LEGACY_USER_ID` (nil UUID) is a non-loginable user (issuer `urn:sandbox-nextjs:legacy`) created by migration `0001`, which assigns all pre-existing tasks to it. Its issuer is never a real IdP, so no session resolves to it and its tasks stay hidden from regular users once authorization exists (admins can still see them).
 - Migration `0001_add_users_sessions_task_owner.sql` is hand-edited after `drizzle-kit generate` (legacy user insert and owner backfill before `SET NOT NULL`). When a generated migration adds a `NOT NULL` column to a table with data, edit it the same way and keep the final schema identical to the snapshot.
-- **Interim state (auth phase 1)**: sign-in does not exist yet, so `createTask` assigns `LEGACY_USER_ID` and queries are not filtered by owner. Phases 2 and 3 replace this with the signed-in user and owner/admin authorization.
+- **Interim state (until auth phase 3)**: `createTask` assigns the signed-in user as owner, but queries are not filtered by owner and update/delete do not check ownership yet.
 
 ## Authentication (work in progress)
 
-Authentication and authorization are being added in phases (OIDC via `openid-client`, database-backed sessions, owner/admin authorization without Casbin). Phase 0 (local identity provider and connectivity) and phase 1 (`users` / `sessions` tables and task ownership, see Database) are done; application code does not sign users in yet.
+Authentication and authorization are being added in phases (OIDC via `openid-client`, database-backed sessions, owner/admin authorization without Casbin). Done: phase 0 (local identity provider and connectivity), phase 1 (`users` / `sessions` tables and task ownership, see Database) and phase 2 (sign-in, sessions, logout). Phase 3 (owner/admin authorization) is next: until then every signed-in user still sees and can change every task.
+
+### How sign-in works
+
+- **Flow**: Authorization Code + PKCE with a confidential client, entirely on the server (BFF). The browser never sees IdP tokens.
+  - `GET /auth/login` (`app/auth/login/route.ts`): creates PKCE verifier, `state`, `nonce`, stores them with the sanitized `returnTo` in the `auth_tx` cookie (httpOnly, `SameSite=Lax`, path `/auth/callback`, 10 minutes), and redirects to the IdP. Login is a GET link (`<a>`, not `next/link`, not a form) so the cross-origin redirect is a navigation unaffected by CSP `form-action 'self'` and is never prefetched.
+  - `GET /auth/callback` (`app/auth/callback/route.ts`): verifies state, PKCE, nonce and the ID token (signature, issuer, audience, expiry) with `openid-client`, upserts the user by `(issuer, subject)`, creates a session and redirects to `returnTo`. Any failure (missing transaction, IdP `error`, verification failure) goes to `/login?reason=failed`; IdP unreachable at login start goes to `/login?reason=unavailable`. The transaction cookie is cleared in every case.
+  - `logout` Server Action (`lib/actions/auth.ts`): deletes the session row and cookie first, then `redirect()`s to the IdP logout (`end_session_endpoint` with `id_token_hint` and `post_logout_redirect_uri` = `/login`). If the IdP has no `end_session_endpoint`, `AUTH_LOGOUT_URL` is used Cognito-style (`client_id`, `logout_uri`); if the IdP is unreachable, it ends at `/login`. A Server Action redirect is a client-side navigation, so CSP `form-action` does not block it (it needs JavaScript).
+- **Sessions** (`lib/auth/session.ts`): the cookie (`session`, or `__Host-session` with `Secure` when `APP_URL` is HTTPS; httpOnly, `SameSite=Lax`, expires at the absolute limit) holds 32 random bytes; the DB stores only the SHA-256 hash. Idle timeout 30 minutes (extended at most once a minute), absolute lifetime 10 hours (`lib/auth/config.ts`). IdP access/refresh tokens are not stored; only the ID token is kept for logout. Expired rows are deleted when read.
+- **Data Access Layer** (`lib/auth/dal.ts`): `getCurrentUser()` / `requireUser()` (per-request `cache()`d). `requireUser()` redirects to `/login`, or `/login?reason=expired` when a cookie was present but the session is invalid. Every page that shows user data and every Server Action calls it; Server Actions are public endpoints, so page checks alone are not enough. Roles are never taken from the IdP; new users get `user`.
+- **`proxy.ts`**: optimistic check only. Requests without a session cookie (except `/login` and `/auth/*`) are redirected to `/login?returnTo=<path>`. It never validates the session.
+- **`returnTo`** is sanitized by `sanitizeReturnTo()` (`lib/auth/return-to.ts`): only same-origin paths, never `//…`, backslashes, control characters or auth routes.
+- **UI**: `app/login/page.tsx` (welcome card like the reference app; `reason` → message from `lib/auth/messages.ts`). `components/layout/user-menu.tsx` shows "Signed in as …" and the Log out button in the sidebar inside a `<Suspense>` boundary. Pages live in the `app/(app)` route group, whose layout renders the sidebar; `/login` and the root `not-found.tsx` render without it.
+- **Logging**: `User signed in` / `User signed out` (info, `userId`) and `Sign-in failed` (warn, `reason`, `errorType`). Tokens, codes and claims are never logged.
+
+### Configuration
+
+| Variable | Description |
+| --- | --- |
+| `APP_URL` | Public base URL (default `http://localhost:3000`). Derives the redirect URI (`/auth/callback`), the post-logout URI (`/login`) and whether cookies are `Secure`. |
+| `AUTH_ISSUER` | OIDC issuer URL (discovery at `/.well-known/openid-configuration`). |
+| `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` | Confidential client credentials (`client_secret_post`). |
+| `AUTH_SCOPE` | Optional, default `openid profile email`. |
+| `AUTH_BACKCHANNEL_ORIGIN` | Development only: origin that server-side requests to the issuer origin are sent to (`http://keycloak:8080` in Compose). |
+| `AUTH_LOGOUT_URL` | For providers without `end_session_endpoint` (Cognito: `https://<domain>/logout`). |
+
+Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: set `AUTH_ISSUER` to `https://cognito-idp.<region>.amazonaws.com/<userPoolId>`, the app client ID/secret, `AUTH_LOGOUT_URL` to the user pool domain's `/logout`, unset `AUTH_BACKCHANNEL_ORIGIN`, and register `<APP_URL>/auth/callback` and `<APP_URL>/login` as callback / sign-out URLs. Usernames come from `preferred_username`, then `cognito:username`, `email`, `name`. Existing users can be relinked by updating `users.issuer` / `users.subject`.
+
+### Cache Components gotchas (found in phase 2)
+
+- Reading the session is request-time data. With `cacheComponents`, `new Date()` / `Date.now()` during rendering is an error even after `cookies()` (runtime prefetches render with cookies available), and `connection()` makes dev validation flag the route. `readSession()` therefore compares expiry with the database clock (`now()` in the same query); tests pass an explicit time.
+- Dev "instant navigation" validation flags pages that `await requireUser()` at the top level: client navigations between task routes only re-render below the shared segment, so `(app)/loading.tsx` does not cover them. Task detail and edit pages render their content in an inner component behind `<Suspense fallback={<PageLoading />}>`; `/tasks/new` keeps its static form and checks the session with `<Suspense fallback={null}><RequireSession /></Suspense>` (`components/auth/require-session.tsx`). The warning's stack may point at `UserMenu` because the per-request `cache()` attributes the session read to its first caller.
+- `getByRole("alert")` matches Next.js' route announcer as well; E2E specs locate messages by text.
 
 - **Local identity provider**: the `keycloak` Compose service (Keycloak 26, `start-dev`) imports `keycloak/realm-export.json` (realm `task-app`) and the login theme in `keycloak/themes/task-app` (copied from `sandbox-bun-hono-react-router`; theme caching is disabled). Keycloak is only a development stand-in: the app must speak plain OIDC so that Amazon Cognito can replace it by configuration.
   - Browser URL: `http://localhost:8180` (host port 8180 so it can run next to other local Keycloak instances on 8080). Admin console: `admin` / `admin`. Test users: `alice` / `alice`, `bob` / `bob`. Development only.
@@ -121,14 +153,18 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 
 ## Application structure
 
-- **`app/page.tsx`**: Home page (task list)
-- **`app/tasks/new/page.tsx`**: Create task page
-- **`app/tasks/[id]/page.tsx`**: Task detail page
-- **`app/tasks/[id]/edit/page.tsx`**: Edit task page
-- **`app/layout.tsx`**: Root layout with sidebar and global styles
+- **`app/(app)/`**: Route group for signed-in pages; `layout.tsx` renders the sidebar, `loading.tsx` / `error.tsx` cover its pages
+  - `app/(app)/page.tsx`: Home page (task list)
+  - `app/(app)/tasks/new/page.tsx`: Create task page
+  - `app/(app)/tasks/[id]/page.tsx`: Task detail page
+  - `app/(app)/tasks/[id]/edit/page.tsx`: Edit task page
+- **`app/login/page.tsx`**, **`app/auth/login/route.ts`**, **`app/auth/callback/route.ts`**: Sign-in (see Authentication)
+- **`app/layout.tsx`**: Root layout (fonts and global styles only)
+- **`app/not-found.tsx`**: Global 404 (rendered without the sidebar)
 - **`app/globals.css`**: Tailwind CSS imports and theme variables
 - **`components/`**: Reusable React components
-  - `components/layout/`: Sidebar and `PageContent` layout wrappers
+  - `components/layout/`: Sidebar, `UserMenu`, `PageContent` and `PageLoading`
+  - `components/auth/`: `RequireSession` (session check for pages whose content does not depend on the user)
   - `components/tasks/`: Task list, detail, form, status badge, delete button with confirmation dialog
   - `components/ui/`: Reusable UI primitives
 - **`lib/`**: Shared utilities, queries, and Server Actions
@@ -138,6 +174,7 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
   - `lib/validations/`: Zod schemas for input validation
   - `lib/constants/`: Shared task labels, colors, and `FormState` type
   - `lib/logger.ts`: Pino logger (`logger`, `createLogger`) and `errorFields()`
+  - `lib/auth/`: Authentication (`config`, `oidc`, `session`, `users`, `dal`, `return-to`, `messages`); `lib/actions/auth.ts`: `logout` Server Action
 
 ## Validation and error handling
 
@@ -210,6 +247,7 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 - Icon-only and per-row buttons carry an `aria-label` that includes the task title (e.g. `Delete {title}`); tests and E2E specs locate them by that accessible name.
 - Integration tests run against PGlite, an in-memory PostgreSQL (`@electric-sql/pglite`). Each file replaces `@/lib/db` with `createTestDb()` (applies the `drizzle/` migrations) and calls `resetDb()` in `beforeEach`; no running database is required. Mark these files with `// @vitest-environment node`. Simulate DB failures with `vi.spyOn(db, "insert")` etc.
 - Vitest sets `LOG_LEVEL=silent` (`vitest.config.mts`), so Pino writes nothing during tests. To assert logging, `vi.spyOn(logger, "error")` (from `@/lib/logger`) and check the fields; also assert that the raw error message is absent. To test output or redaction, build a logger with `createLogger({ level: "info", destination })`.
+- Server Action tests mock `@/lib/auth/dal` (`requireUser`) with a `vi.hoisted` spy that resolves to a user from `seedUser()`; make it throw `REDIRECT:/login` to test unauthenticated calls. Session tests (`__tests__/integration/auth/session.test.ts`) mock `next/headers` `cookies()` with an in-memory map and pass an explicit time to `readSession()`. `proxy.ts` is unit-tested with `new NextRequest(...)`.
 - When testing Server Actions, mock `next/navigation`'s `redirect` to throw (as Next.js does) and assert with `rejects.toThrow("REDIRECT:...")`; mock `revalidatePath` from `next/cache`.
 - Write typed mocks in the Vitest 2+ form `vi.fn<(a: A) => R>()`; the old `vi.fn<[A], R>()` form fails `type-check`.
 - jsdom enforces form constraint validation: a form with an empty `required` field is never submitted, so fill required inputs before clicking submit.
@@ -221,7 +259,8 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 - Specs live in `e2e/` and are excluded from Vitest. Run them with `docker compose run --rm e2e`; extra args go to `playwright test` (e.g. `docker compose run --rm e2e e2e/delete-task.spec.ts`).
 - The `e2e` service (profile `test`, Dockerfile target `e2e`) uses the official Playwright image. `scripts/e2e.sh` runs `pnpm install`, `db:migrate`, `next build`, then `playwright test` against `next start`.
 - It talks to the `postgres-test` service (`tasks_test` on tmpfs), never the dev database. `e2e/support/db.ts` refuses any database whose name does not end in `_test`. `postgres-test` keeps running after `docker compose run --rm e2e`; stop it with `docker compose stop postgres-test` (its data is discarded).
-- Each spec truncates `tasks` in `beforeEach` and seeds rows directly with `seedTask()` from `e2e/support/db.ts` (owned by `LEGACY_USER_ID` until sign-in exists); because the DB is shared, Playwright runs with `workers: 1`.
+- E2E specs do not go through Keycloak. `signIn(context, { username, role, expiresInMs })` from `e2e/support/auth.ts` inserts a user and a session row directly and sets the `session` cookie; a negative `expiresInMs` creates an expired session. No `AUTH_*` variables are set in the `e2e` service, so `/auth/login` ends at `/login?reason=unavailable` and logout ends at `/login` (both are covered by `e2e/auth.spec.ts`). Verify the real Keycloak flow manually (see README).
+- Each spec calls `resetDatabase()` (truncates tasks and sessions, deletes all users except the legacy owner) and `signIn(context)` in `beforeEach`, and seeds rows directly with `seedTask()` from `e2e/support/db.ts` (owned by `LEGACY_USER_ID`); because the DB is shared, Playwright runs with `workers: 1`.
 - Only Chromium is configured. The Playwright image also ships Firefox and WebKit, so adding them to `projects` in `playwright.config.ts` is enough.
 - The Playwright image is glibc-based, so the `e2e` service has its own `e2e_node_modules` / `e2e_next` volumes. Do not share them with the Alpine `app` service.
 - Keep `@playwright/test` (pinned exactly) and the image tag in the Dockerfile `e2e` stage on the same version.
