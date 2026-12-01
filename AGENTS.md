@@ -1,0 +1,129 @@
+# Agent guidance
+
+## Documentation maintenance
+
+**Important**: After completing any new development or changes, update this AGENTS.md file with:
+
+- New architectural decisions or patterns introduced
+- Changes to project structure or conventions
+- New dependencies or tools and how to use them
+- Common pitfalls or gotchas discovered
+- Any setup steps or commands that differ from the documented workflow
+
+This ensures future AI agents and developers have accurate, up-to-date guidance.
+
+## Project structure
+
+- This is a Next.js App Router application with PostgreSQL and Drizzle ORM.
+- All application code is in the root directory.
+- Structure follows Next.js conventions:
+  - `app/`: Application routes and layouts
+  - `components/`: Reusable React components
+  - `lib/`: Shared utilities, database client, and Server Actions
+
+## Runtime and dependencies
+
+- Node.js 20+ and pnpm are used, running inside Docker containers.
+- Run all commands through Docker Compose; do not install Node.js or pnpm on the host.
+- Run one-off commands with `docker compose run --rm app <command>`.
+- After changing `package.json`, update dependencies with `docker compose run --rm app pnpm install`.
+- Dependencies are managed with Docker volumes (`node_modules`) to persist across container restarts.
+
+## Available scripts
+
+Run these scripts from the repository root with `docker compose run --rm app pnpm run <script>`:
+
+- `dev`: Start the Next.js development server (Turbopack)
+- `build`: Build the application for production
+- `start`: Start the production server
+- `lint`: Run ESLint
+- `lint:fix`: Run ESLint and fix issues automatically
+- `type-check`: Run TypeScript type checking without emitting files
+
+## Code quality
+
+- ESLint is configured with `eslint-config-next` for Next.js best practices.
+- Run `docker compose run --rm app pnpm run type-check` to check TypeScript types.
+- Run `docker compose run --rm app pnpm run lint:fix` to automatically fix ESLint issues.
+- **All comments and strings in source code should be in English.**
+
+## Development workflow
+
+- The Docker Compose environment runs the Next.js development server in a container.
+- The application is accessible at `http://localhost:3000`.
+- Hot reloading is enabled through volume mounts.
+- `NODE_ENV=development` is set for the development server.
+
+## Database
+
+- PostgreSQL will be added in a later step.
+- Drizzle ORM will be used for database access and schema management.
+- Database connection is configured via `DATABASE_URL` environment variable.
+
+## Application structure
+
+- **`app/page.tsx`**: Home page (task list will be implemented here)
+- **`app/layout.tsx`**: Root layout with global styles and fonts
+- **`app/globals.css`**: Tailwind CSS imports and global styles
+- **`components/`**: Shared React components (to be added)
+- **`lib/`**: Shared utilities and configurations (to be added)
+  - `lib/db/`: Database client and schema (to be added)
+  - `lib/actions/`: Server Actions for CRUD operations (to be added)
+  - `lib/validations/`: Zod schemas for input validation (to be added)
+
+## Validation and error handling
+
+- Zod is used for input validation in Server Actions.
+- Server Actions return `{ success: boolean, errors?: Record<string, string | string[]> }`.
+- Form components use `useFormState` to display validation errors.
+- Database and system errors are stored in `errors._form` for display at the form level.
+
+## Styling
+
+- Tailwind CSS v4 is used for styling.
+- The project uses the default Tailwind configuration.
+- Global styles are in `app/globals.css` (only Tailwind directives).
+
+## Common tasks
+
+- **Start the development server**:
+
+  ```sh
+  docker compose up
+  ```
+
+- **Stop the development server**:
+
+  ```sh
+  docker compose down
+  ```
+
+- **Add a dependency**:
+
+  ```sh
+  docker compose run --rm app pnpm add <package>
+  ```
+
+- **Add a dev dependency**:
+
+  ```sh
+  docker compose run --rm app pnpm add -D <package>
+  ```
+
+- **Run type checking**:
+
+  ```sh
+  docker compose run --rm app pnpm run type-check
+  ```
+
+- **Run linting**:
+
+  ```sh
+  docker compose run --rm app pnpm run lint:fix
+  ```
+
+- **Rebuild the Docker image after Dockerfile changes**:
+
+  ```sh
+  docker compose build
+  ```
