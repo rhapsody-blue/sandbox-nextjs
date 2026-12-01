@@ -54,10 +54,10 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
 ## Development workflow
 
-- The Docker Compose environment runs the Next.js development server in a container.
+- The Docker Compose environment runs `pnpm install && pnpm run db:migrate && pnpm dev` in the `app` container.
 - The application is accessible at `http://localhost:3000`.
 - Hot reloading is enabled through volume mounts.
-- `NODE_ENV=development` is set for the development server.
+- `NODE_ENV` is not hardcoded in `docker-compose.yml` so `pnpm run dev`, `pnpm run build`, and `pnpm run start` each use Next.js's standard environment mode.
 
 ## Database
 
@@ -68,14 +68,22 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
 ## Application structure
 
-- **`app/page.tsx`**: Home page (task list will be implemented here)
-- **`app/layout.tsx`**: Root layout with global styles and fonts
-- **`app/globals.css`**: Tailwind CSS imports and global styles
-- **`components/`**: Shared React components (to be added)
-- **`lib/`**: Shared utilities and configurations (to be added)
-  - `lib/db/`: Database client and schema (to be added)
-  - `lib/actions/`: Server Actions for CRUD operations (to be added)
-  - `lib/validations/`: Zod schemas for input validation (to be added)
+- **`app/page.tsx`**: Home page (task list)
+- **`app/tasks/new/page.tsx`**: Create task page
+- **`app/tasks/[id]/page.tsx`**: Task detail page
+- **`app/tasks/[id]/edit/page.tsx`**: Edit task page
+- **`app/layout.tsx`**: Root layout with sidebar and global styles
+- **`app/globals.css`**: Tailwind CSS imports and theme variables
+- **`components/`**: Reusable React components
+  - `components/layout/`: Sidebar and `PageContent` layout wrappers
+  - `components/tasks/`: Task list, detail, form, status badge, delete dialog
+  - `components/ui/`: Reusable UI primitives
+- **`lib/`**: Shared utilities, queries, and Server Actions
+  - `lib/db/`: Database client and schema
+  - `lib/queries/`: Server-side read queries (`getTasks`, `getTaskById`)
+  - `lib/actions/`: Server Actions for CRUD mutations (`createTask`, `updateTask`, `deleteTask`)
+  - `lib/validations/`: Zod schemas for input validation
+  - `lib/constants/`: Shared task labels, colors, and `FormState` type
 
 ## Validation and error handling
 
