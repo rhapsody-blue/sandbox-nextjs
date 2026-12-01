@@ -23,10 +23,11 @@ This ensures future AI agents and developers have accurate, up-to-date guidance.
 
 ## Runtime and dependencies
 
-- Node.js 20+ and pnpm are used, running inside Docker containers.
+- Node.js 20+ and pnpm 12 are used, running inside Docker containers.
 - Run all commands through Docker Compose; do not install Node.js or pnpm on the host.
 - Run one-off commands with `docker compose run --rm app <command>`.
 - After changing `package.json`, update dependencies with `docker compose run --rm app pnpm install`.
+- Build scripts for native/binary dependencies (such as `esbuild`) must be explicitly approved in `pnpm-workspace.yaml` (`allowBuilds`).
 - Dependencies are managed with Docker volumes (`node_modules`) to persist across container restarts.
 
 ## Available scripts
@@ -39,6 +40,10 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - `lint`: Run ESLint
 - `lint:fix`: Run ESLint and fix issues automatically
 - `type-check`: Run TypeScript type checking without emitting files
+- `db:generate`: Generate Drizzle SQL migrations
+- `db:migrate`: Apply Drizzle migrations to PostgreSQL
+- `db:push`: Push schema changes directly to PostgreSQL
+- `db:studio`: Open Drizzle Studio
 
 ## Code quality
 
@@ -56,8 +61,9 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
 ## Database
 
-- PostgreSQL will be added in a later step.
-- Drizzle ORM will be used for database access and schema management.
+- PostgreSQL 15 runs as a Docker Compose service (`postgres`).
+- Drizzle ORM (`postgres` driver) is used for database access (`lib/db/index.ts`) and schema definition (`lib/db/schema.ts`).
+- Drizzle Kit (`drizzle.config.ts`) manages SQL migrations in `drizzle/`.
 - Database connection is configured via `DATABASE_URL` environment variable.
 
 ## Application structure
@@ -75,7 +81,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
 - Zod is used for input validation in Server Actions.
 - Server Actions return `{ success: boolean, errors?: Record<string, string | string[]> }`.
-- Form components use `useFormState` to display validation errors.
+- Form components use `useActionState` to display validation errors.
 - Database and system errors are stored in `errors._form` for display at the form level.
 
 ## Styling

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   app:
     build:
@@ -15,21 +13,30 @@ services:
       - /app/.next
     environment:
       - NODE_ENV=development
+      - DATABASE_URL=postgresql://user:password@postgres:5432/tasks_db
     command: sh -c "pnpm install && pnpm dev"
+    depends_on:
+      postgres:
+        condition: service_healthy
     stdin_open: true
     tty: true
 
-# postgres:
-#   image: postgres:15-alpine
-#   container_name: sandbox-nextjs-postgres
-#   ports:
-#     - "5432:5432"
-#   environment:
-#     POSTGRES_USER: user
-#     POSTGRES_PASSWORD: password
-#     POSTGRES_DB: tasks_db
-#   volumes:
-#     - postgres_data:/var/lib/postgresql/data
+  postgres:
+    image: postgres:15-alpine
+    container_name: sandbox-nextjs-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: tasks_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d tasks_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
 
-# volumes:
-#   postgres_data:
+volumes:
+  postgres_data:
