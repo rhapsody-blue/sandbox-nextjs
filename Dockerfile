@@ -49,3 +49,11 @@ ENV PORT 3000
 ENV HOSTNAME "0.0.0.0"
 
 CMD ["node", "server.js"]
+
+# E2E test runner. The Playwright image ships the browsers and their system
+# dependencies. Keep this tag in sync with @playwright/test in package.json.
+FROM mcr.microsoft.com/playwright:v1.65.1-noble AS e2e
+
+RUN npm install -g pnpm@12.25.1
+
+WORKDIR /app

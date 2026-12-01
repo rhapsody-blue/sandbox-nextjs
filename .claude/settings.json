@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(docker compose run --rm app pnpm run lint *)",
+      "Bash(docker compose run --rm app pnpm run type-check *)",
+      "Bash(docker compose run --rm app pnpm run test *)",
+      "Bash(docker compose run --rm app pnpm run db:generate *)",
+      "Bash(docker compose ps *)",
+      "Bash(docker compose logs *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(docker compose run --rm app pnpm run db:push *)",
+      "Bash(docker compose run --rm app pnpm run db:migrate *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}

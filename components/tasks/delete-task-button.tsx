@@ -46,6 +46,7 @@ export function DeleteTaskButton({
           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           variant="outline"
           type="button"
+          aria-label={`Delete ${taskTitle}`}
         >
           <Trash2 size={16} /> Delete
         </Button>

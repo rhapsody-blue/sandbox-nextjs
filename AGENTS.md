@@ -20,6 +20,8 @@ This ensures future AI agents and developers have accurate, up-to-date guidance.
   - `app/`: Application routes and layouts
   - `components/`: Reusable React components
   - `lib/`: Shared utilities, database client, and Server Actions
+  - `__tests__/`: Vitest unit, component and integration tests; `test/`: shared Vitest setup, fixtures and helpers
+  - `e2e/`: Playwright specs; `scripts/e2e.sh`: entry point of the `e2e` Docker service
 
 ## Runtime and dependencies
 
@@ -44,6 +46,12 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - `db:migrate`: Apply Drizzle migrations to PostgreSQL
 - `db:push`: Push schema changes directly to PostgreSQL
 - `db:studio`: Open Drizzle Studio
+- `test` / `test:watch`: Run Vitest in watch mode (use `pnpm exec vitest run` for a single run of all Vitest suites)
+- `test:unit`: Run unit tests in `__tests__/unit`
+- `test:integration`: Run integration tests in `__tests__/integration`
+- `test:components`: Run component tests in `__tests__/components`
+- `test:coverage`: Run all tests with V8 coverage
+- `test:e2e` (`:ui`, `:headed`, `:debug`, `:report`): Playwright commands; normally run through the `e2e` service (`docker compose run --rm e2e`) instead of the `app` container, which has no browsers
 
 ## Code quality
 
@@ -51,6 +59,15 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Run `docker compose run --rm app pnpm run type-check` to check TypeScript types.
 - Run `docker compose run --rm app pnpm run lint:fix` to automatically fix ESLint issues.
 - **All comments and strings in source code should be in English.**
+
+## Claude Code configuration
+
+- `CLAUDE.md` is the entry point Claude Code loads; it imports this file with `@AGENTS.md`. Keep shared guidance here and only Claude Code-specific notes in `CLAUDE.md`.
+- `.claude/settings.json` (committed) holds shared permissions:
+  - Allowed without prompting: `lint`, `type-check`, `test`, `db:generate` via `docker compose run --rm app pnpm run ...`, plus read-only `docker compose` and `git` commands.
+  - Require confirmation: `git push`, `db:push`, `db:migrate`.
+  - Denied: reading `.env` and `.env.*` (this also blocks `.env.example`, because deny rules take precedence over allow rules).
+- `.claude/settings.local.json` is for personal overrides and is git-ignored.
 
 ## Development workflow
 
@@ -76,7 +93,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - **`app/globals.css`**: Tailwind CSS imports and theme variables
 - **`components/`**: Reusable React components
   - `components/layout/`: Sidebar and `PageContent` layout wrappers
-  - `components/tasks/`: Task list, detail, form, status badge, delete dialog
+  - `components/tasks/`: Task list, detail, form, status badge, delete button with confirmation dialog
   - `components/ui/`: Reusable UI primitives
 - **`lib/`**: Shared utilities, queries, and Server Actions
   - `lib/db/`: Database client and schema
@@ -91,6 +108,53 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Server Actions return `{ success: boolean, errors?: Record<string, string | string[]> }`.
 - Form components use `useActionState` to display validation errors.
 - Database and system errors are stored in `errors._form` for display at the form level.
+
+## Testing
+
+### Test layers
+
+| Layer | Location | Tooling | What it covers |
+| --- | --- | --- | --- |
+| Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`) |
+| Component | `__tests__/components/` | Vitest + React Testing Library (jsdom) | Client components in `components/tasks/` |
+| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`) and Server Actions (`lib/actions`) against a real PostgreSQL engine |
+| E2E | `e2e/` | Playwright (Chromium) | Full user flows through the built app and a real PostgreSQL |
+
+- Async Server Components (`app/**/page.tsx`) are not unit-tested; they are covered by E2E, as the Next.js docs recommend. Keep logic out of pages so it can be tested in `lib/`.
+- Suggested cadence: unit/component tests on every change, integration tests before committing, E2E before opening a PR.
+- Coverage targets: 80%+ overall and 90%+ for validation and business logic (`lib/validations`, `lib/actions`). Check with `test:coverage`.
+- Known gaps (intentionally not covered): the error path when a query fails (`lib/queries` only logs and rethrows), and the database-down case that renders `app/error.tsx`.
+
+### Shared test code
+
+- `test/setup.ts`: Vitest setup (jest-dom matchers, RTL `cleanup`, Node 20 `ReadableStream` workaround).
+- `test/fixtures/tasks.ts`: `createTaskFixture(overrides)` and `mockTasks` for component tests.
+- `test/helpers/database.ts`: `createTestDb()`, `resetDb()` and `seedTasks()` for PGlite-based integration tests.
+- There are no shared mock modules. Each test file declares its own `vi.mock(...)`; when the factory needs outer variables (e.g. spies to assert on), create them with `vi.hoisted()` because `vi.mock` is hoisted above imports.
+
+### Unit, component and integration tests (Vitest)
+
+- Components receive mutations as props (`action` for `TaskForm`, `onDelete` for `DeleteTaskButton`), so tests pass a `vi.fn` instead of mocking Server Actions. `useActionState` works in jsdom and does not need mocking. `TaskList` and `TaskDetail` import `deleteTask` directly, so their tests mock `@/lib/actions/tasks`.
+- Icon-only and per-row buttons carry an `aria-label` that includes the task title (e.g. `Delete {title}`); tests and E2E specs locate them by that accessible name.
+- Integration tests run against PGlite, an in-memory PostgreSQL (`@electric-sql/pglite`). Each file replaces `@/lib/db` with `createTestDb()` (applies the `drizzle/` migrations) and calls `resetDb()` in `beforeEach`; no running database is required. Mark these files with `// @vitest-environment node`. Simulate DB failures with `vi.spyOn(db, "insert")` etc.
+- When testing Server Actions, mock `next/navigation`'s `redirect` to throw (as Next.js does) and assert with `rejects.toThrow("REDIRECT:...")`; mock `revalidatePath` from `next/cache`.
+- Write typed mocks in the Vitest 2+ form `vi.fn<(a: A) => R>()`; the old `vi.fn<[A], R>()` form fails `type-check`.
+- jsdom enforces form constraint validation: a form with an empty `required` field is never submitted, so fill required inputs before clicking submit.
+- Node 20 workarounds (do not change without re-running the whole suite): `jsdom` is pinned to 25.0.1, `undici` is pinned to 6.21.0 (direct dependency plus the override in `.npmrc`), Vitest uses `pool: "forks"`, and `test/setup.ts` polyfills `ReadableStream`.
+- Gotcha: the container runs Node 20, which lacks `Map.groupBy`. When tests fail, Vitest's default reporter crashes while printing the summary. Use `pnpm exec vitest run --reporter=tap-flat` to see failure messages.
+
+### E2E tests (Playwright)
+
+- Specs live in `e2e/` and are excluded from Vitest. Run them with `docker compose run --rm e2e`; extra args go to `playwright test` (e.g. `docker compose run --rm e2e e2e/delete-task.spec.ts`).
+- The `e2e` service (profile `test`, Dockerfile target `e2e`) uses the official Playwright image. `scripts/e2e.sh` runs `pnpm install`, `db:migrate`, `next build`, then `playwright test` against `next start`.
+- It talks to the `postgres-test` service (`tasks_test` on tmpfs), never the dev database. `e2e/support/db.ts` refuses any database whose name does not end in `_test`. `postgres-test` keeps running after `docker compose run --rm e2e`; stop it with `docker compose stop postgres-test` (its data is discarded).
+- Each spec truncates `tasks` in `beforeEach` and seeds rows directly with `seedTask()` from `e2e/support/db.ts`; because the DB is shared, Playwright runs with `workers: 1`.
+- Only Chromium is configured. The Playwright image also ships Firefox and WebKit, so adding them to `projects` in `playwright.config.ts` is enough.
+- The Playwright image is glibc-based, so the `e2e` service has its own `e2e_node_modules` / `e2e_next` volumes. Do not share them with the Alpine `app` service.
+- Keep `@playwright/test` (pinned exactly) and the image tag in the Dockerfile `e2e` stage on the same version.
+- Gotcha: with `cacheComponents`, the previous route stays in the DOM as hidden `<Activity>` content after navigation, so `getByText` can hit hidden duplicates (strict mode violation). Prefer role-scoped locators.
+- The `"next start" does not work with "output: standalone"` warning during E2E runs is expected and harmless.
+- Reports land in `playwright-report/` and `test-results/` (git-ignored).
 
 ## Styling
 
@@ -134,6 +198,18 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
   ```sh
   docker compose run --rm app pnpm run lint:fix
+  ```
+
+- **Run unit, component and integration tests**:
+
+  ```sh
+  docker compose run --rm app pnpm exec vitest run
+  ```
+
+- **Run E2E tests**:
+
+  ```sh
+  docker compose run --rm e2e
   ```
 
 - **Rebuild the Docker image after Dockerfile changes**:

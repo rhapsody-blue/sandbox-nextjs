@@ -37,6 +37,56 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  # Disposable PostgreSQL for automated tests. Data lives in tmpfs, so every
+  # start begins with an empty database. Only started with the "test" profile
+  # or as a dependency of the e2e service.
+  postgres-test:
+    image: postgres:15-alpine
+    container_name: sandbox-nextjs-postgres-test
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: tasks_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d tasks_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    tmpfs:
+      - /var/lib/postgresql/data
+    profiles:
+      - test
+
+  # Playwright E2E runner: installs dependencies, migrates the test database,
+  # builds the app, then runs `playwright test` (extra args are forwarded).
+  # Usage: docker compose run --rm e2e [playwright args]
+  e2e:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e
+    working_dir: /app
+    entrypoint: ["sh", "scripts/e2e.sh"]
+    volumes:
+      - .:/app
+      # Linux/glibc dependencies must not share the Alpine app's node_modules.
+      - e2e_node_modules:/app/node_modules
+      - e2e_next:/app/.next
+      - e2e_pnpm_store:/pnpm-store
+    environment:
+      - DATABASE_URL=postgresql://user:password@postgres-test:5432/tasks_test
+      - NEXT_TELEMETRY_DISABLED=1
+      - CI=${CI:-}
+    ipc: host
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    profiles:
+      - test
+
 volumes:
   postgres_data:
   node_modules:
+  e2e_node_modules:
+  e2e_next:
+  e2e_pnpm_store:

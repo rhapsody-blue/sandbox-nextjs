@@ -58,6 +58,72 @@ Start production server:
 docker compose run --rm --service-ports app pnpm run start
 ```
 
+## Testing
+
+| Layer | Location | Tooling |
+| --- | --- | --- |
+| Unit | `__tests__/unit/` | Vitest |
+| Component | `__tests__/components/` | Vitest + React Testing Library (jsdom) |
+| Integration | `__tests__/integration/` | Vitest + PGlite (in-memory PostgreSQL, no running database needed) |
+| E2E | `e2e/` | Playwright (Chromium) against a production build and a disposable PostgreSQL |
+
+### Unit, component and integration tests
+
+Run all Vitest suites once:
+
+```sh
+docker compose run --rm app pnpm exec vitest run
+```
+
+Run a single layer:
+
+```sh
+docker compose run --rm app pnpm run test:unit
+docker compose run --rm app pnpm run test:components
+docker compose run --rm app pnpm run test:integration
+```
+
+Run in watch mode:
+
+```sh
+docker compose run --rm app pnpm run test:watch
+```
+
+Generate a coverage report (`coverage/`):
+
+```sh
+docker compose run --rm app pnpm run test:coverage
+```
+
+If tests fail and the output ends with `Map.groupBy is not a function`, rerun with `--reporter=tap-flat` to see the failure details (the container's Node 20 lacks `Map.groupBy`):
+
+```sh
+docker compose run --rm app pnpm exec vitest run --reporter=tap-flat
+```
+
+### E2E tests
+
+E2E tests run in a dedicated `e2e` service built from the official Playwright image. It installs dependencies, migrates the `postgres-test` database (`tasks_test`, separate from the development database), builds the app, and runs Playwright:
+
+```sh
+docker compose run --rm e2e
+```
+
+Arguments are passed to `playwright test`, for example to run one spec file or filter by test name:
+
+```sh
+docker compose run --rm e2e e2e/delete-task.spec.ts
+docker compose run --rm e2e --grep "cancel"
+```
+
+The HTML report is written to `playwright-report/` and failure screenshots/traces to `test-results/`.
+
+The test database keeps running after the E2E run. Stop it when you are done (its data is discarded):
+
+```sh
+docker compose stop postgres-test
+```
+
 ## Environment Variables
 
 For local non-Docker execution, copy `.env.example` to `.env.local` and adjust `DATABASE_URL` as needed.
