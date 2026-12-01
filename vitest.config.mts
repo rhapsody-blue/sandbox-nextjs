@@ -8,6 +8,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./test/setup.ts"],
     globals: true,
+    // Keep Pino output out of the test report; tests spy on `logger` instead.
+    env: { LOG_LEVEL: "silent" },
     // Playwright specs in e2e/ are run by `playwright test`, not Vitest.
     exclude: [...configDefaults.exclude, "e2e/**"],
     // Use forks pool to avoid undici/threads issues with Node 20

@@ -13,6 +13,7 @@ services:
       - /app/.next
     environment:
       - DATABASE_URL=postgresql://user:password@postgres:5432/tasks_db
+      - LOG_LEVEL=${LOG_LEVEL:-info}
     command: sh -c "pnpm install && pnpm run db:migrate && pnpm dev"
     depends_on:
       postgres:

@@ -12,6 +12,7 @@ import {
   updateTaskSchema,
 } from "@/lib/validations/task";
 import type { FormState } from "@/lib/constants/task";
+import { errorFields, logger } from "@/lib/logger";
 
 /**
  * Create a new task.
@@ -55,7 +56,10 @@ export async function createTask(
     createdTaskId = newTask.id;
     revalidatePath("/");
   } catch (error) {
-    console.error("Failed to create task:", error);
+    logger.error(
+      { action: "createTask", ...errorFields(error) },
+      "Failed to create task"
+    );
     return {
       success: false,
       errors: {
@@ -141,7 +145,10 @@ export async function updateTask(
     revalidatePath(`/tasks/${id}`);
     revalidatePath(`/tasks/${id}/edit`);
   } catch (error) {
-    console.error(`Failed to update task with id ${id}:`, error);
+    logger.error(
+      { action: "updateTask", taskId: id, ...errorFields(error) },
+      "Failed to update task"
+    );
     return {
       success: false,
       errors: {
@@ -185,7 +192,10 @@ export async function deleteTask(id: string): Promise<FormState> {
     revalidatePath("/");
     revalidatePath(`/tasks/${id}`);
   } catch (error) {
-    console.error(`Failed to delete task with id ${id}:`, error);
+    logger.error(
+      { action: "deleteTask", taskId: id, ...errorFields(error) },
+      "Failed to delete task"
+    );
     return {
       success: false,
       errors: {

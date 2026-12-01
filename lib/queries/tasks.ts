@@ -6,6 +6,8 @@ import { taskIdSchema } from "@/lib/validations/task";
 /**
  * Get all tasks from the database.
  * This function is meant to be called from Server Components.
+ * Failures are rethrown and logged once by `onRequestError` in
+ * `instrumentation.ts`.
  */
 export async function getTasks() {
   try {
@@ -14,7 +16,6 @@ export async function getTasks() {
     });
     return allTasks;
   } catch (error) {
-    console.error("Failed to fetch tasks:", error);
     throw new Error("Failed to fetch tasks", { cause: error });
   }
 }
@@ -35,7 +36,6 @@ export async function getTaskById(id: string) {
     });
     return task ?? null;
   } catch (error) {
-    console.error(`Failed to fetch task with id ${id}:`, error);
     throw new Error("Failed to fetch task", { cause: error });
   }
 }

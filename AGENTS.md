@@ -20,6 +20,7 @@ This ensures future AI agents and developers have accurate, up-to-date guidance.
   - `app/`: Application routes and layouts
   - `components/`: Reusable React components
   - `lib/`: Shared utilities, database client, and Server Actions
+  - `instrumentation.ts`: Next.js instrumentation hook (`onRequestError` logs unexpected server errors)
   - `__tests__/`: Vitest unit, component and integration tests; `test/`: shared Vitest setup, fixtures and helpers
   - `e2e/`: Playwright specs; `scripts/e2e.sh`: entry point of the `e2e` Docker service
   - `.storybook/`: Storybook configuration; stories live next to components as `*.stories.tsx`
@@ -118,6 +119,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
   - `lib/actions/`: Server Actions for CRUD mutations (`createTask`, `updateTask`, `deleteTask`)
   - `lib/validations/`: Zod schemas for input validation
   - `lib/constants/`: Shared task labels, colors, and `FormState` type
+  - `lib/logger.ts`: Pino logger (`logger`, `createLogger`) and `errorFields()`
 
 ## Validation and error handling
 
@@ -125,6 +127,20 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Server Actions return `{ success: boolean, errors?: Record<string, string | string[]> }`.
 - Form components use `useActionState` to display validation errors.
 - Database and system errors are stored in `errors._form` for display at the form level.
+
+## Logging
+
+- Server-side logs use Pino (`lib/logger.ts`) and are JSON lines on standard output with `service: "sandbox-nextjs"`. Set the minimum level with `LOG_LEVEL` (default `info`); Docker Compose forwards the host variable to the `app` service. Do not use `console.*` in server code.
+- Pino redacts common credential fields (`password`, `token`, `authorization`, `cookie`, ...) at the top level and up to five nested levels.
+- Never log raw error messages or stacks: they can contain secrets or submitted data. Spread `errorFields(error)` into the log object instead; it returns `errorType` (the error name) and, when present on the error or its `cause` chain, the string `errorCode` (e.g. PostgreSQL SQLSTATE).
+- Logging responsibility:
+  - Server Actions catch their own failures and return `errors._form`, so they log with `logger.error({ action, taskId?, ...errorFields(error) }, ...)` before returning.
+  - Query functions (`lib/queries`) do not log; they rethrow (with `cause`) and the failure is logged once by `onRequestError` in `instrumentation.ts`, with `digest`, `method`, `path` (query string removed), `routePath` and `routeType`. The `digest` matches the one Next.js shows on the error page, so use it to correlate user reports with logs.
+  - `instrumentation.ts` imports the logger dynamically and only when `NEXT_RUNTIME === "nodejs"`, because Pino needs Node.js APIs. Do not import `lib/logger.ts` from Client Components or Edge code.
+- `pino` is in Next.js's built-in `serverExternalPackages` list, so it is not bundled and works without extra `next.config.ts` settings (including the standalone output). Do not add Pino transports such as `pino-pretty` to the app; they run in worker threads and are fragile under bundling. Pipe the output through a formatter locally if needed.
+- There is no per-request ID yet. Adding one would need a `proxy.ts` that sets an `X-Request-ID` request header and code that reads it with `headers()`, which makes the reading component dynamic under `cacheComponents`.
+- `app/error.tsx` still uses `console.error`; it runs in the browser, where Pino is not used.
+- Gotcha: besides the `onRequestError` JSON line, the Next.js server itself prints uncaught rendering errors to stderr as `⨯ Error: ...` with the full `cause` chain (including Drizzle's SQL text and query params). This is Next.js's built-in output, not Pino, and redaction does not apply to it. Log collectors should treat stderr as potentially sensitive, or ingest only the JSON lines from stdout.
 
 ## Security headers
 
@@ -153,7 +169,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 
 | Layer | Location | Tooling | What it covers |
 | --- | --- | --- | --- |
-| Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`) |
+| Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`), logger (`lib/logger.ts`) and `onRequestError` (`instrumentation.ts`) |
 | Component | `__tests__/components/` | Vitest + React Testing Library (jsdom) | Client components in `components/tasks/` |
 | Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`) and Server Actions (`lib/actions`) against a real PostgreSQL engine |
 | E2E | `e2e/` | Playwright (Chromium) | Full user flows through the built app and a real PostgreSQL |
@@ -161,7 +177,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Async Server Components (`app/**/page.tsx`) are not unit-tested; they are covered by E2E, as the Next.js docs recommend. Keep logic out of pages so it can be tested in `lib/`.
 - Suggested cadence: unit/component tests on every change, integration tests before committing, E2E before opening a PR.
 - Coverage targets: 80%+ overall and 90%+ for validation and business logic (`lib/validations`, `lib/actions`). Check with `test:coverage`.
-- Known gaps (intentionally not covered): the error path when a query fails (`lib/queries` only logs and rethrows), and the database-down case that renders `app/error.tsx`.
+- Known gaps (intentionally not covered): the error path when a query fails (`lib/queries` only rethrows), and the database-down case that renders `app/error.tsx`.
 
 ### Shared test code
 
@@ -175,6 +191,7 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Components receive mutations as props (`action` for `TaskForm`, `onDelete` for `DeleteTaskButton`), so tests pass a `vi.fn` instead of mocking Server Actions. `useActionState` works in jsdom and does not need mocking. `TaskList` and `TaskDetail` import `deleteTask` directly, so their tests mock `@/lib/actions/tasks`.
 - Icon-only and per-row buttons carry an `aria-label` that includes the task title (e.g. `Delete {title}`); tests and E2E specs locate them by that accessible name.
 - Integration tests run against PGlite, an in-memory PostgreSQL (`@electric-sql/pglite`). Each file replaces `@/lib/db` with `createTestDb()` (applies the `drizzle/` migrations) and calls `resetDb()` in `beforeEach`; no running database is required. Mark these files with `// @vitest-environment node`. Simulate DB failures with `vi.spyOn(db, "insert")` etc.
+- Vitest sets `LOG_LEVEL=silent` (`vitest.config.mts`), so Pino writes nothing during tests. To assert logging, `vi.spyOn(logger, "error")` (from `@/lib/logger`) and check the fields; also assert that the raw error message is absent. To test output or redaction, build a logger with `createLogger({ level: "info", destination })`.
 - When testing Server Actions, mock `next/navigation`'s `redirect` to throw (as Next.js does) and assert with `rejects.toThrow("REDIRECT:...")`; mock `revalidatePath` from `next/cache`.
 - Write typed mocks in the Vitest 2+ form `vi.fn<(a: A) => R>()`; the old `vi.fn<[A], R>()` form fails `type-check`.
 - jsdom enforces form constraint validation: a form with an empty `required` field is never submitted, so fill required inputs before clicking submit.

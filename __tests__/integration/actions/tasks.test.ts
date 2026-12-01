@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { tasks } from "@/lib/db/schema";
 import { createTask, deleteTask, updateTask } from "@/lib/actions/tasks";
+import { logger } from "@/lib/logger";
 import { resetDb, seedTasks, type TestDb } from "@/test/helpers/database";
 
 const { mockRedirect, mockRevalidatePath } = vi.hoisted(() => ({
@@ -25,6 +26,17 @@ const testDb = db as unknown as TestDb;
 const initialState = { success: false };
 const MISSING_ID = "00000000-0000-4000-8000-000000000099";
 
+function expectFailureLogged(fields: Record<string, unknown>) {
+  const errorSpy = vi.mocked(logger.error);
+  expect(errorSpy).toHaveBeenCalledTimes(1);
+  expect(errorSpy).toHaveBeenCalledWith(
+    expect.objectContaining({ ...fields, errorType: "Error" }),
+    expect.any(String)
+  );
+  // The raw error message must not be logged.
+  expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("connection lost");
+}
+
 function formData(fields: Record<string, string>) {
   const data = new FormData();
   for (const [key, value] of Object.entries(fields)) data.append(key, value);
@@ -39,7 +51,7 @@ describe("task Server Actions", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(logger, "error");
     await resetDb(testDb);
   });
 
@@ -99,6 +111,7 @@ describe("task Server Actions", () => {
         success: false,
         errors: { _form: ["Failed to create task. Please try again."] },
       });
+      expectFailureLogged({ action: "createTask" });
       expect(mockRevalidatePath).not.toHaveBeenCalled();
       expect(mockRedirect).not.toHaveBeenCalled();
     });
@@ -210,6 +223,7 @@ describe("task Server Actions", () => {
         success: false,
         errors: { _form: ["Failed to update task. Please try again."] },
       });
+      expectFailureLogged({ action: "updateTask", taskId: seeded.id });
     });
   });
 
@@ -251,6 +265,7 @@ describe("task Server Actions", () => {
         errors: { _form: ["Failed to delete task. Please try again."] },
       });
       expect(await findTask(seeded.id)).toBeDefined();
+      expectFailureLogged({ action: "deleteTask", taskId: seeded.id });
     });
   });
 });

@@ -155,6 +155,11 @@ docker run --rm -e DATABASE_URL=postgresql://... sandbox-nextjs-migrate
 
 For local non-Docker execution, copy `.env.example` to `.env.local` and adjust `DATABASE_URL` as needed.
 
+| Variable | Description |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `LOG_LEVEL` | Minimum Pino log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`). Defaults to `info`; Docker Compose forwards the host value, e.g. `LOG_LEVEL=debug docker compose up` |
+
 ## Code Quality
 
 Run TypeScript type checking:
