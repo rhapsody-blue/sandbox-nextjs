@@ -27,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         <div className="min-h-screen">
           <Sidebar />
-          <main className="min-h-screen p-8 md:ml-56">{children}</main>
+          <main className="min-h-screen md:ml-56">{children}</main>
         </div>
       </body>
     </html>

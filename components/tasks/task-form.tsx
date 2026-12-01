@@ -1,10 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
+import { Check, CircleAlert } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -12,11 +13,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle } from "lucide-react";
-import type { Task } from "@/lib/db/schema";
-import { TASK_STATUSES } from "@/lib/db/schema";
+import { Textarea } from "@/components/ui/textarea";
 import { type FormState, TASK_STATUS_LABELS } from "@/lib/constants/task";
+import { type Task, TASK_STATUSES } from "@/lib/db/schema";
 
 export type { FormState };
 
@@ -35,10 +34,10 @@ export function TaskForm({ task, action, submitLabel }: TaskFormProps) {
   });
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form action={formAction} className="grid gap-5">
       {state.errors?._form && (
         <Alert variant="destructive">
-          <AlertCircle className="size-4" />
+          <CircleAlert />
           <AlertDescription>
             {Array.isArray(state.errors._form)
               ? state.errors._form.join(", ")
@@ -47,18 +46,21 @@ export function TaskForm({ task, action, submitLabel }: TaskFormProps) {
         </Alert>
       )}
 
-      <div className="space-y-2">
-        <Label htmlFor="title">Title</Label>
+      <div className="grid gap-2 text-xs font-semibold text-foreground/80">
+        <label htmlFor="task-title">
+          Task name <span className="text-rose-600">*</span>
+        </label>
         <Input
-          id="title"
+          id="task-title"
           name="title"
+          maxLength={200}
           defaultValue={task?.title}
-          placeholder="Enter task title"
+          placeholder="e.g. Prepare project proposal"
           aria-invalid={!!state.errors?.title}
           required
         />
         {state.errors?.title && (
-          <p className="text-sm text-destructive">
+          <p className="text-xs font-normal text-destructive">
             {Array.isArray(state.errors.title)
               ? state.errors.title.join(", ")
               : state.errors.title}
@@ -66,17 +68,24 @@ export function TaskForm({ task, action, submitLabel }: TaskFormProps) {
         )}
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="description">Description</Label>
+      <div className="grid gap-2 text-xs font-semibold text-foreground/80">
+        <label htmlFor="task-description">
+          Description{" "}
+          <span className="ml-1 text-[11px] font-normal text-muted-foreground">
+            Optional
+          </span>
+        </label>
         <Textarea
-          id="description"
+          id="task-description"
           name="description"
+          className="min-h-28 resize-y text-sm"
           defaultValue={task?.description || ""}
-          placeholder="Enter task description (optional)"
+          placeholder="Add a few details to help you get started..."
+          rows={5}
           aria-invalid={!!state.errors?.description}
         />
         {state.errors?.description && (
-          <p className="text-sm text-destructive">
+          <p className="text-xs font-normal text-destructive">
             {Array.isArray(state.errors.description)
               ? state.errors.description.join(", ")
               : state.errors.description}
@@ -85,10 +94,10 @@ export function TaskForm({ task, action, submitLabel }: TaskFormProps) {
       </div>
 
       {task && (
-        <div className="space-y-2">
-          <Label htmlFor="status">Status</Label>
+        <div className="grid gap-2 text-xs font-semibold text-foreground/80">
+          <span>Status</span>
           <Select name="status" defaultValue={task.status}>
-            <SelectTrigger id="status" className="w-full">
+            <SelectTrigger aria-label="Status" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -100,7 +109,7 @@ export function TaskForm({ task, action, submitLabel }: TaskFormProps) {
             </SelectContent>
           </Select>
           {state.errors?.status && (
-            <p className="text-sm text-destructive">
+            <p className="text-xs font-normal text-destructive">
               {Array.isArray(state.errors.status)
                 ? state.errors.status.join(", ")
                 : state.errors.status}
@@ -109,10 +118,18 @@ export function TaskForm({ task, action, submitLabel }: TaskFormProps) {
         </div>
       )}
 
-      <div className="flex gap-4">
-        <Button type="submit" disabled={isPending}>
-          {isPending ? "Saving..." : submitLabel}
-        </Button>
+      <div className="flex items-center justify-between gap-4 border-t pt-4 text-[10px] text-muted-foreground max-sm:items-start max-sm:flex-col">
+        <span>
+          <span className="text-rose-600">*</span> Required field
+        </span>
+        <div className="flex items-center gap-2 self-end">
+          <Button asChild variant="outline" className="h-9 text-xs">
+            <Link href={task ? `/tasks/${task.id}` : "/"}>Cancel</Link>
+          </Button>
+          <Button className="h-9 gap-2 text-xs" type="submit" disabled={isPending}>
+            <Check size={17} /> {isPending ? "Saving…" : submitLabel}
+          </Button>
+        </div>
       </div>
     </form>
   );

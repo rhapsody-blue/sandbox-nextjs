@@ -1,50 +1,33 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { TaskList } from "@/components/tasks/task-list";
 import { Plus } from "lucide-react";
-import type { Task } from "@/lib/db/schema";
+import { PageContent } from "@/components/layout/page-content";
+import { TaskList } from "@/components/tasks/task-list";
+import { Button } from "@/components/ui/button";
+import { getTasks } from "@/lib/queries/tasks";
 
-// Temporary mock data for development
-const mockTasks: Task[] = [
-  {
-    id: "1",
-    title: "Sample Task 1",
-    description: "This is a sample task description",
-    status: "TODO",
-    priority: "MEDIUM",
-    dueDate: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: "2",
-    title: "Sample Task 2",
-    description: "Another sample task",
-    status: "IN_PROGRESS",
-    priority: "HIGH",
-    dueDate: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-];
-
-export default function HomePage() {
-  // TODO: Replace with actual database query
-  const tasks = mockTasks;
+export default async function HomePage() {
+  const tasks = await getTasks();
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Tasks</h1>
-        <Button asChild>
+    <PageContent>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div>
+          <h1 className="mb-1 font-heading text-2xl font-bold text-foreground">
+            Tasks
+          </h1>
+          <p className="m-0 text-sm text-muted-foreground">
+            Create and manage your tasks.
+          </p>
+        </div>
+        <Button asChild className="gap-2">
           <Link href="/tasks/new">
-            <Plus className="size-4 mr-2" />
-            New Task
+            <Plus size={17} />
+            New task
           </Link>
         </Button>
       </div>
 
       <TaskList tasks={tasks} />
-    </div>
+    </PageContent>
   );
 }

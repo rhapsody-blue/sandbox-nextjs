@@ -6,16 +6,15 @@ export type FormState = {
 };
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
-  TODO: "To Do",
-  IN_PROGRESS: "In Progress",
+  TODO: "To do",
+  IN_PROGRESS: "In progress",
   DONE: "Done",
 };
 
 export const TASK_STATUS_COLORS: Record<TaskStatus, string> = {
-  TODO: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200",
-  IN_PROGRESS:
-    "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
-  DONE: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+  TODO: "bg-secondary text-secondary-foreground",
+  IN_PROGRESS: "bg-orange-50 text-orange-700",
+  DONE: "bg-emerald-50 text-emerald-700",
 };
 
 export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {

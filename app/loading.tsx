@@ -1,7 +1,11 @@
+import { PageContent } from "@/components/layout/page-content";
+
 export default function Loading() {
   return (
-    <div className="flex items-center justify-center min-h-[400px]">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-    </div>
+    <PageContent>
+      <div className="flex min-h-60 flex-col items-center justify-center p-8 text-center text-sm text-muted-foreground">
+        Loading…
+      </div>
+    </PageContent>
   );
 }

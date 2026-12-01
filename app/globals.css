@@ -70,6 +70,6 @@
   }
 
   body {
-    @apply bg-background font-sans text-foreground antialiased;
+    @apply m-0 min-h-screen min-w-[360px] bg-background font-sans text-foreground antialiased;
   }
 }

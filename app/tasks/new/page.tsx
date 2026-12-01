@@ -1,35 +1,35 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { TaskForm } from "@/components/tasks/task-form";
 import { ArrowLeft } from "lucide-react";
-import type { FormState } from "@/components/tasks/task-form";
-
-// Placeholder action
-async function createTask(
-  _prevState: FormState,
-  _formData: FormData
-): Promise<FormState> {
-  "use server";
-  // TODO: Implement actual task creation logic
-  return { success: false, errors: { _form: "Not yet implemented" } };
-}
+import { PageContent } from "@/components/layout/page-content";
+import { TaskForm } from "@/components/tasks/task-form";
+import { Card } from "@/components/ui/card";
+import { createTask } from "@/lib/actions/tasks";
 
 export default function NewTaskPage() {
   return (
-    <div className="max-w-2xl space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="outline" size="icon" asChild>
-          <Link href="/" aria-label="Back to tasks">
-            <ArrowLeft className="size-4" />
-          </Link>
-        </Button>
-        <h1 className="text-3xl font-bold">Create New Task</h1>
+    <PageContent narrow>
+      <Link
+        className="mb-6 inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-primary"
+        href="/"
+      >
+        <ArrowLeft size={16} /> Back to tasks
+      </Link>
+
+      <div className="mb-5">
+        <div className="mb-2 text-[10px] font-bold tracking-[1.25px] text-muted-foreground">
+          TASK DETAILS
+        </div>
+        <h1 className="mb-1.5 font-heading text-[28px] font-bold tracking-tight text-foreground max-md:text-2xl">
+          Create a task
+        </h1>
+        <p className="m-0 text-xs text-muted-foreground">
+          Write it down, then make it happen.
+        </p>
       </div>
 
-      <Card className="px-4">
-        <TaskForm action={createTask} submitLabel="Create Task" />
+      <Card className="gap-0 rounded-xl p-6 shadow-sm ring-1 ring-foreground/5 max-md:p-4">
+        <TaskForm action={createTask} submitLabel="Create task" />
       </Card>
-    </div>
+    </PageContent>
   );
 }

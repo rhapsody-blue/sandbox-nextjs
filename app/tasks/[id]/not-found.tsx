@@ -1,21 +1,21 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { FileQuestion } from "lucide-react";
+import { ArrowLeft, CircleAlert } from "lucide-react";
+import { PageContent } from "@/components/layout/page-content";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export default function TaskNotFound() {
   return (
-    <div className="flex items-center justify-center min-h-[400px]">
-      <Card className="max-w-md px-4 text-center">
-        <FileQuestion className="mx-auto size-12 text-muted-foreground" />
-        <h2 className="mt-4 text-xl font-semibold">Task Not Found</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The task you are looking for does not exist or has been deleted.
-        </p>
-        <Button asChild className="mt-6">
-          <Link href="/">Back to Tasks</Link>
-        </Button>
-      </Card>
-    </div>
+    <PageContent narrow>
+      <Link
+        className="mb-6 inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-primary"
+        href="/"
+      >
+        <ArrowLeft size={16} /> Back to tasks
+      </Link>
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertDescription>Task not found.</AlertDescription>
+      </Alert>
+    </PageContent>
   );
 }
