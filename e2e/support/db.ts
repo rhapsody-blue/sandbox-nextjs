@@ -1,5 +1,9 @@
 import postgres from "postgres";
-import type { TaskPriority, TaskStatus } from "@/lib/db/schema";
+import {
+  LEGACY_USER_ID,
+  type TaskPriority,
+  type TaskStatus,
+} from "@/lib/db/schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -30,12 +34,16 @@ export async function resetTasks() {
   await sql`TRUNCATE TABLE tasks`;
 }
 
-/** Insert a task directly into the database and return its id. */
+/**
+ * Insert a task directly into the database and return its id. Tasks belong to
+ * the legacy owner until sign-in exists (auth phase 2).
+ */
 export async function seedTask(task: SeedTask): Promise<string> {
   const createdAt = task.createdAt ?? new Date();
   const [row] = await sql<{ id: string }[]>`
-    INSERT INTO tasks (title, description, status, priority, created_at, updated_at)
+    INSERT INTO tasks (owner_id, title, description, status, priority, created_at, updated_at)
     VALUES (
+      ${LEGACY_USER_ID},
       ${task.title},
       ${task.description ?? null},
       ${task.status ?? "TODO"},

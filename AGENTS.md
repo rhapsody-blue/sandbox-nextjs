@@ -100,10 +100,17 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 - Drizzle ORM (`postgres` driver) is used for database access (`lib/db/index.ts`) and schema definition (`lib/db/schema.ts`).
 - Drizzle Kit (`drizzle.config.ts`) manages SQL migrations in `drizzle/`.
 - Database connection is configured via `DATABASE_URL` environment variable.
+- Tables (`lib/db/schema.ts`):
+  - `users`: application users identified by the identity provider's `(issuer, subject)` pair (unique index `users_issuer_subject_key`), with `username` and `role` (`USER_ROLES`: `user` default, `admin`). Everything else references the internal `users.id`, never the IdP `sub`, so switching identity providers (Keycloak → Cognito) only means relinking `issuer` / `subject`.
+  - `sessions`: server-side login sessions. `id` is the SHA-256 hex hash of the random cookie token (the raw token is never stored); `id_token` is kept only as the logout `id_token_hint`; `expires_at` is the sliding idle expiry and `absolute_expires_at` the hard limit. Sessions are deleted with their user (`ON DELETE CASCADE`).
+  - `tasks.owner_id`: required FK to `users.id` (`ON DELETE NO ACTION`, so a user who still owns tasks cannot be deleted), indexed.
+- `LEGACY_USER_ID` (nil UUID) is a non-loginable user (issuer `urn:sandbox-nextjs:legacy`) created by migration `0001`, which assigns all pre-existing tasks to it. Its issuer is never a real IdP, so no session resolves to it and its tasks stay hidden from regular users once authorization exists (admins can still see them).
+- Migration `0001_add_users_sessions_task_owner.sql` is hand-edited after `drizzle-kit generate` (legacy user insert and owner backfill before `SET NOT NULL`). When a generated migration adds a `NOT NULL` column to a table with data, edit it the same way and keep the final schema identical to the snapshot.
+- **Interim state (auth phase 1)**: sign-in does not exist yet, so `createTask` assigns `LEGACY_USER_ID` and queries are not filtered by owner. Phases 2 and 3 replace this with the signed-in user and owner/admin authorization.
 
 ## Authentication (work in progress)
 
-Authentication and authorization are being added in phases (OIDC via `openid-client`, database-backed sessions, owner/admin authorization without Casbin). Phase 0 (local identity provider and connectivity) is done; application code does not use it yet.
+Authentication and authorization are being added in phases (OIDC via `openid-client`, database-backed sessions, owner/admin authorization without Casbin). Phase 0 (local identity provider and connectivity) and phase 1 (`users` / `sessions` tables and task ownership, see Database) are done; application code does not sign users in yet.
 
 - **Local identity provider**: the `keycloak` Compose service (Keycloak 26, `start-dev`) imports `keycloak/realm-export.json` (realm `task-app`) and the login theme in `keycloak/themes/task-app` (copied from `sandbox-bun-hono-react-router`; theme caching is disabled). Keycloak is only a development stand-in: the app must speak plain OIDC so that Amazon Cognito can replace it by configuration.
   - Browser URL: `http://localhost:8180` (host port 8180 so it can run next to other local Keycloak instances on 8080). Admin console: `admin` / `admin`. Test users: `alice` / `alice`, `bob` / `bob`. Development only.
@@ -182,7 +189,7 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 | --- | --- | --- | --- |
 | Unit | `__tests__/unit/` | Vitest | Zod schemas (`lib/validations`), schema constants and types (`lib/db/schema.ts`), logger (`lib/logger.ts`) and `onRequestError` (`instrumentation.ts`) |
 | Component | `__tests__/components/` | Vitest + React Testing Library (jsdom) | Client components in `components/tasks/` |
-| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`) and Server Actions (`lib/actions`) against a real PostgreSQL engine |
+| Integration | `__tests__/integration/` | Vitest + PGlite | Queries (`lib/queries`), Server Actions (`lib/actions`), and schema constraints / the `0001` backfill migration (`db/schema.test.ts`) against a real PostgreSQL engine |
 | E2E | `e2e/` | Playwright (Chromium) | Full user flows through the built app and a real PostgreSQL |
 
 - Async Server Components (`app/**/page.tsx`) are not unit-tested; they are covered by E2E, as the Next.js docs recommend. Keep logic out of pages so it can be tested in `lib/`.
@@ -194,7 +201,7 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 
 - `test/setup.ts`: Vitest setup (jest-dom matchers, RTL `cleanup`, Node 20 `ReadableStream` workaround).
 - `test/fixtures/tasks.ts`: `createTaskFixture(overrides)` and `mockTasks` for component tests.
-- `test/helpers/database.ts`: `createTestDb()`, `resetDb()` and `seedTasks()` for PGlite-based integration tests.
+- `test/helpers/database.ts`: `createTestDb()`, `resetDb()` (deletes sessions, tasks and every user except the legacy owner), `seedTasks()` (`ownerId` defaults to `LEGACY_USER_ID`) and `seedUser()` (unique test `issuer` / `subject`) for PGlite-based integration tests.
 - There are no shared mock modules. Each test file declares its own `vi.mock(...)`; when the factory needs outer variables (e.g. spies to assert on), create them with `vi.hoisted()` because `vi.mock` is hoisted above imports.
 
 ### Unit, component and integration tests (Vitest)
@@ -214,7 +221,7 @@ Authentication and authorization are being added in phases (OIDC via `openid-cli
 - Specs live in `e2e/` and are excluded from Vitest. Run them with `docker compose run --rm e2e`; extra args go to `playwright test` (e.g. `docker compose run --rm e2e e2e/delete-task.spec.ts`).
 - The `e2e` service (profile `test`, Dockerfile target `e2e`) uses the official Playwright image. `scripts/e2e.sh` runs `pnpm install`, `db:migrate`, `next build`, then `playwright test` against `next start`.
 - It talks to the `postgres-test` service (`tasks_test` on tmpfs), never the dev database. `e2e/support/db.ts` refuses any database whose name does not end in `_test`. `postgres-test` keeps running after `docker compose run --rm e2e`; stop it with `docker compose stop postgres-test` (its data is discarded).
-- Each spec truncates `tasks` in `beforeEach` and seeds rows directly with `seedTask()` from `e2e/support/db.ts`; because the DB is shared, Playwright runs with `workers: 1`.
+- Each spec truncates `tasks` in `beforeEach` and seeds rows directly with `seedTask()` from `e2e/support/db.ts` (owned by `LEGACY_USER_ID` until sign-in exists); because the DB is shared, Playwright runs with `workers: 1`.
 - Only Chromium is configured. The Playwright image also ships Firefox and WebKit, so adding them to `projects` in `playwright.config.ts` is enough.
 - The Playwright image is glibc-based, so the `e2e` service has its own `e2e_node_modules` / `e2e_next` volumes. Do not share them with the Alpine `app` service.
 - Keep `@playwright/test` (pinned exactly) and the image tag in the Dockerfile `e2e` stage on the same version.

@@ -6,6 +6,7 @@ import type { Task } from "@/lib/db/schema";
 export function createTaskFixture(overrides?: Partial<Task>): Task {
   return {
     id: "00000000-0000-4000-8000-000000000001",
+    ownerId: "00000000-0000-4000-8000-0000000000aa",
     title: "Test Task",
     description: "This is a test task description",
     status: "TODO",

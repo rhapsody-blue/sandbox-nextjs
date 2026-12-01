@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { tasks, type NewTask } from "@/lib/db/schema";
+import { LEGACY_USER_ID, tasks, type NewTask } from "@/lib/db/schema";
 import {
   createTaskSchema,
   taskIdSchema,
@@ -45,6 +45,9 @@ export async function createTask(
     const [newTask] = await db
       .insert(tasks)
       .values({
+        // Interim until sign-in exists (auth phase 2): new tasks belong to the
+        // legacy owner. Replace with the signed-in user's id.
+        ownerId: LEGACY_USER_ID,
         title: result.data.title,
         description: result.data.description || null,
         status: result.data.status,

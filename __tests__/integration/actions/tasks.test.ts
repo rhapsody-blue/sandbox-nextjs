@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { tasks } from "@/lib/db/schema";
+import { LEGACY_USER_ID, tasks } from "@/lib/db/schema";
 import { createTask, deleteTask, updateTask } from "@/lib/actions/tasks";
 import { logger } from "@/lib/logger";
 import { resetDb, seedTasks, type TestDb } from "@/test/helpers/database";
@@ -77,6 +77,8 @@ describe("task Server Actions", () => {
         priority: "HIGH",
       });
       expect(task.dueDate).toBeInstanceOf(Date);
+      // Interim until sign-in exists (auth phase 2).
+      expect(task.ownerId).toBe(LEGACY_USER_ID);
       expect(mockRevalidatePath).toHaveBeenCalledWith("/");
       expect(mockRedirect).toHaveBeenCalledWith(`/tasks/${task.id}`);
     });

@@ -3,6 +3,10 @@ import {
   tasks,
   TASK_STATUSES,
   TASK_PRIORITIES,
+  USER_ROLES,
+  LEGACY_USER_ID,
+  users,
+  sessions,
   type Task,
   type NewTask,
   type TaskStatus,
@@ -21,6 +25,7 @@ describe("Task Schema", () => {
   it("Task type includes all required fields", () => {
     const task: Task = {
       id: "123e4567-e89b-12d3-a456-426614174000",
+      ownerId: "123e4567-e89b-12d3-a456-426614174001",
       title: "Test Task",
       description: null,
       status: "TODO",
@@ -40,6 +45,7 @@ describe("Task Schema", () => {
 
   it("NewTask type allows optional id", () => {
     const newTask: NewTask = {
+      ownerId: "123e4567-e89b-12d3-a456-426614174001",
       title: "New Task",
       description: "Task description",
       status: "TODO",
@@ -82,5 +88,25 @@ describe("Task Schema", () => {
     expect(tasks.dueDate).toBeDefined();
     expect(tasks.createdAt).toBeDefined();
     expect(tasks.updatedAt).toBeDefined();
+    expect(tasks.ownerId).toBeDefined();
+  });
+});
+
+describe("User and session schema", () => {
+  it("exports USER_ROLES constant", () => {
+    expect(USER_ROLES).toEqual(["user", "admin"]);
+  });
+
+  it("uses the nil UUID for the legacy owner", () => {
+    expect(LEGACY_USER_ID).toBe("00000000-0000-0000-0000-000000000000");
+  });
+
+  it("users and sessions tables have the expected columns", () => {
+    expect(users.issuer).toBeDefined();
+    expect(users.subject).toBeDefined();
+    expect(users.role).toBeDefined();
+    expect(sessions.userId).toBeDefined();
+    expect(sessions.expiresAt).toBeDefined();
+    expect(sessions.absoluteExpiresAt).toBeDefined();
   });
 });
