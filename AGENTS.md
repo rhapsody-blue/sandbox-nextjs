@@ -39,7 +39,7 @@ This ensures future AI agents and developers have accurate, up-to-date guidance.
 
 ## Dev container
 
-- `.devcontainer/devcontainer.json` reuses `docker-compose.yml`: it attaches to the `app` service (workspace `/app`), also starts `postgres`, keeps the service's own command (`overrideCommand: false`, so the Next.js dev server starts as usual) and forwards ports 3000 and 6006.
+- `.devcontainer/devcontainer.json` reuses `docker-compose.yml`: it attaches to the `app` service (workspace `/app`), also starts `postgres`, keeps the service's own command (`overrideCommand: false`, so the Next.js dev server starts as usual) and forwards port 6006. The app is reached through the Compose port mapping (`localhost:3001`), not a dev container port forward, so it matches `APP_URL`.
 - Inside the dev container, run commands directly (`pnpm run lint`, `pnpm exec vitest run`, ...) instead of `docker compose run --rm app ...`.
 - E2E tests need the separate `e2e` service and Docker, so run `docker compose run --rm e2e` from the host.
 - The `dev` image installs `git` (for husky / lint-staged) and marks `/app` as a `safe.directory`, because the bind-mounted repository is owned by the host user.
@@ -91,13 +91,14 @@ Run these scripts from the repository root with `docker compose run --rm app pnp
 ## Development workflow
 
 - The Docker Compose environment runs `pnpm install && pnpm run db:migrate && pnpm dev` in the `app` container.
-- The application is accessible at `http://localhost:3000`.
+- The application is accessible at `http://localhost:3001`. The dev server listens on 3000 inside the container; Compose publishes it on host port 3001 so it can run next to other local apps on 3000. `APP_URL` and the Keycloak client's redirect URIs use 3001; change them together.
 - Hot reloading is enabled through volume mounts.
 - `NODE_ENV` is not hardcoded in `docker-compose.yml` so `pnpm run dev`, `pnpm run build`, and `pnpm run start` each use Next.js's standard environment mode.
 
 ## Database
 
-- PostgreSQL 15 runs as a Docker Compose service (`postgres`).
+- PostgreSQL 15 runs as a Docker Compose service (`postgres`). Containers reach it at `postgres:5432`; from the host it is published on `localhost:5433` (not 5432, so it can run next to other local PostgreSQL instances).
+- Gotcha: if `docker compose up` fails with `port is already allocated`, Compose can leave the container without any network. A later `docker compose up` reuses it, the in-container healthcheck still passes, and `db:migrate` exits with code 1 and no message (the hostname `postgres` does not resolve). Free the port, then recreate the container with `docker compose up --force-recreate`.
 - Drizzle ORM (`postgres` driver) is used for database access (`lib/db/index.ts`) and schema definition (`lib/db/schema.ts`).
 - Drizzle Kit (`drizzle.config.ts`) manages SQL migrations in `drizzle/`.
 - Database connection is configured via `DATABASE_URL` environment variable.
@@ -163,7 +164,7 @@ Docker Compose sets these for the local Keycloak. Switching to Amazon Cognito: s
 
 - **Local identity provider**: the `keycloak` Compose service (Keycloak 26, `start-dev`) imports `keycloak/realm-export.json` (realm `task-app`) and the login theme in `keycloak/themes/task-app` (copied from `sandbox-bun-hono-react-router`; theme caching is disabled). Keycloak is only a development stand-in: the app must speak plain OIDC so that Amazon Cognito can replace it by configuration.
   - Browser URL: `http://localhost:8180` (host port 8180 so it can run next to other local Keycloak instances on 8080). Admin console: `admin` / `admin`. Test users: `alice` / `alice`, `bob` / `bob`. Development only.
-  - Client `task-next`: confidential (secret `task-next-dev-secret`), Authorization Code only (no direct access grants), PKCE `S256` required, redirect URI `http://localhost:3000/auth/callback`, post-logout redirect `http://localhost:3000/*`, scopes `basic profile email`.
+  - Client `task-next`: confidential (secret `task-next-dev-secret`), Authorization Code only (no direct access grants), PKCE `S256` required, redirect URI `http://localhost:3001/auth/callback`, post-logout redirect `http://localhost:3001/*`, scopes `basic profile email`.
   - Realm changes in the JSON only apply to a fresh import. Recreate the container (`docker compose rm -sf keycloak && docker compose up -d keycloak`) or edit the realm in the admin console.
 - **Issuer vs. Docker network (verified in Phase 0)**: Keycloak runs with `--hostname http://localhost:8180`, so the issuer and every endpoint in its discovery document use `localhost:8180`, which the `app` container cannot reach. Discovering through `http://keycloak:8080` fails `openid-client`'s issuer check (`OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED`). The working approach is to keep the public issuer and pass a `customFetch` to `openid-client` that rewrites the issuer origin to `http://keycloak:8080` for server-side requests (discovery, token, JWKS); it must be set on the discovery options and on the returned configuration. Gate it behind a development-only setting; it is not needed when the issuer is reachable (e.g. Cognito). `allowInsecureRequests` is needed for the plain-HTTP local issuer only.
 - **Verified Keycloak behavior**: the ID token carries `sub`, `preferred_username`, `email` and `name` with `aud` = `task-next` (lifetime 300 s); the callback includes the RFC 9207 `iss` parameter; requests without PKCE are rejected; `buildEndSessionUrl` with `id_token_hint` and `post_logout_redirect_uri` ends the Keycloak SSO session and redirects without a confirmation page. Cognito has no `end_session_endpoint` in discovery, so logout needs a provider-specific fallback.

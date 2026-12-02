@@ -6,7 +6,9 @@ services:
       target: dev
     container_name: sandbox-nextjs-app
     ports:
-      - "3000:3000"
+      # Host port 3001 avoids clashing with other local apps on 3000; the dev
+      # server still listens on 3000 inside the container.
+      - "3001:3000"
     volumes:
       - .:/app
       - node_modules:/app/node_modules
@@ -15,7 +17,7 @@ services:
       - DATABASE_URL=postgresql://user:password@postgres:5432/tasks_db
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # Sign-in through the local Keycloak (development-only client secret).
-      - APP_URL=http://localhost:3000
+      - APP_URL=http://localhost:3001
       - AUTH_ISSUER=http://localhost:8180/realms/task-app
       - AUTH_CLIENT_ID=task-next
       - AUTH_CLIENT_SECRET=task-next-dev-secret
@@ -52,7 +54,9 @@ services:
     image: postgres:15-alpine
     container_name: sandbox-nextjs-postgres
     ports:
-      - "5432:5432"
+      # Host port 5433 avoids clashing with other local PostgreSQL instances.
+      # Containers still connect to postgres:5432 over the Compose network.
+      - "5433:5432"
     environment:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password

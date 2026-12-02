@@ -14,7 +14,7 @@ Start the development server (installs dependencies, applies Drizzle migrations,
 docker compose up
 ```
 
-The application is available at <http://localhost:3000>.
+The application is available at <http://localhost:3001> (the container listens on 3000; Compose publishes it on host port 3001 so it can run next to other local apps on 3000).
 
 After editing `package.json`, reinstall dependencies:
 
@@ -28,7 +28,7 @@ docker compose up
 
 `docker compose up` also starts a development-only Keycloak at <http://localhost:8180> (admin console `admin` / `admin`) with the `task-app` realm and test users `alice` / `alice` and `bob` / `bob`. These credentials are for local development only.
 
-Open <http://localhost:3000>: you are sent to the login page. Click **Log in**, sign in as `alice` on Keycloak, and you return to the app with "Signed in as alice" in the sidebar. **Log out** ends both the app session and the Keycloak session. Each user sees only their own tasks: create a task as `alice`, log out, sign in as `bob`, and Alice's task is not listed (opening its URL shows "Task not found."). Admins see every task. Grant or revoke the admin role after the user has signed in once (takes effect on the next request):
+Open <http://localhost:3001>: you are sent to the login page. Click **Log in**, sign in as `alice` on Keycloak, and you return to the app with "Signed in as alice" in the sidebar. **Log out** ends both the app session and the Keycloak session. Each user sees only their own tasks: create a task as `alice`, log out, sign in as `bob`, and Alice's task is not listed (opening its URL shows "Task not found."). Admins see every task. Grant or revoke the admin role after the user has signed in once (takes effect on the next request):
 
 ```sh
 docker compose run --rm app pnpm run authz:grant-admin bob
@@ -153,7 +153,7 @@ docker compose run --rm app pnpm run build-storybook
 
 ## Dev Container
 
-Open the repository in VS Code and choose **Dev Containers: Reopen in Container**. It attaches to the `app` service (with `postgres`), starts the Next.js dev server, and forwards ports 3000 and 6006. Inside the container, run commands directly (for example `pnpm run lint`). Run E2E tests from the host with `docker compose run --rm e2e`.
+Open the repository in VS Code and choose **Dev Containers: Reopen in Container**. It attaches to the `app` service (with `postgres`), starts the Next.js dev server, and forwards port 6006; the app itself is reached through the Compose port mapping at <http://localhost:3001>. Inside the container, run commands directly (for example `pnpm run lint`). Run E2E tests from the host with `docker compose run --rm e2e`.
 
 ## Deployment
 

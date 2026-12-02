@@ -6,9 +6,8 @@
   "workspaceFolder": "/app",
   "overrideCommand": false,
   "shutdownAction": "stopCompose",
-  "forwardPorts": [3000, 6006],
+  "forwardPorts": [6006],
   "portsAttributes": {
-    "3000": { "label": "Next.js" },
     "6006": { "label": "Storybook", "onAutoForward": "notify" }
   },
   "customizations": {
